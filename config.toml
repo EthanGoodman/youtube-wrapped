@@ -1,4 +1,4 @@
-# YouTube Wrapped configuration. Edit freely; rerun `python backend/cli.py ingest` after changes.
+# My Media Shelf configuration. Edit freely; rerun `python backend/cli.py ingest` after changes.
 
 [general]
 timezone = "America/New_York"

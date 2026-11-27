@@ -74,7 +74,7 @@ export function App() {
 function HubPage({ page = <Hub /> }: { page?: React.ReactNode }) {
   useEffect(() => {
     document.documentElement.removeAttribute("data-theme");
-    document.title = "Wrapped";
+    document.title = "My Media Shelf";
     applyThemeColors(null);
   }, []);
   return <>{page}</>;
@@ -98,7 +98,7 @@ function PlatformApp() {
   }
   // the browser tab says which platform you're on
   useEffect(() => {
-    document.title = info ? `${info.name} · Wrapped` : "Wrapped";
+    document.title = info ? `${info.name} · My Media Shelf` : "My Media Shelf";
   }, [info]);
 
   if (!PLATFORM_IDS.includes(platform)) {

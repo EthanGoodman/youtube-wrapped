@@ -92,7 +92,7 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
     overrides = dict(db_paths or {})
     if db_path:
         overrides.setdefault(platforms.DEFAULT, db_path)
-    app = FastAPI(title="Wrapped", docs_url="/api/docs" if dev else None, redoc_url=None,
+    app = FastAPI(title="My Media Shelf", docs_url="/api/docs" if dev else None, redoc_url=None,
                   openapi_url="/api/openapi.json" if dev else None)
     secrets.install_log_redaction()
     app_token = token or security.load_or_create_token(cfg.data_root / ".app_token")

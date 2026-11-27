@@ -155,7 +155,7 @@ export function Hub() {
       <div className={`shelf-page mx-auto max-w-[1344px] pb-8 pt-8 ${pad}`}>
         <header className="flex flex-wrap items-center justify-between gap-4">
           <HubLink to="/" className="shelf-focus font-shelf-display text-[30px] uppercase leading-none tracking-[0.06em] text-[#EDE7DC] no-underline">
-            Wrapped
+            My Media Shelf
           </HubLink>
           <nav aria-label="Main" className="flex gap-6 text-[15px] font-medium">
             <HubLink to="/sources" className="shelf-focus text-[#EDE7DC] underline underline-offset-4">Add an app</HubLink>

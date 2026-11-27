@@ -103,7 +103,7 @@ export function Sources() {
       <div className="shelf-page mx-auto max-w-[1344px] px-4 pb-16 pt-8 sm:px-6 lg:px-12">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <HubLink to="/" className="shelf-focus font-shelf-display text-[30px] uppercase leading-none tracking-[0.06em] text-[#EDE7DC] no-underline">
-            Wrapped
+            My Media Shelf
           </HubLink>
           <HubLink to="/" className="shelf-focus text-[15px] font-medium text-[#EDE7DC] underline underline-offset-4">Back to the shelf</HubLink>
         </header>

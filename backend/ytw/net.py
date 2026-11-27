@@ -31,7 +31,7 @@ from typing import Callable
 
 from .secrets import redact
 
-USER_AGENT = "wrapped-stats/1.0 (personal stats app)"
+USER_AGENT = "my-media-shelf/1.0 (personal stats app)"
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_MAX_BYTES = 20 * 1024 * 1024          # big enough for any JSON page we fetch, small enough to be safe
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
