@@ -351,9 +351,12 @@ export function StatsFrame({ children }: { children: ReactNode }) {
 }
 
 /** Data credits each source's terms ask for, wording as their terms give it. */
-const CREDITS: Record<string, { href: string; text: string }> = {
-  netflix: { href: "https://www.themoviedb.org", text: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." },
-  prime_video: { href: "https://www.themoviedb.org", text: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." },
+const TMDB = { href: "https://www.themoviedb.org", logo: "/credits/tmdb.svg", logoAlt: "TMDB",
+               text: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." };
+/** TMDB's logo is their official file from themoviedb.org/about/logos-attribution, unaltered, smaller than our name. */
+const CREDITS: Record<string, { href: string; text: string; logo?: string; logoAlt?: string }> = {
+  netflix: TMDB,
+  prime_video: TMDB,
   crunchyroll: { href: "https://anilist.co", text: "Studios and seasons from AniList." },
 };
 
@@ -363,7 +366,16 @@ function CreditsFooter({ platform }: { platform?: { id: string; name: string } }
   const credit = CREDITS[platform.id];
   return (
     <footer className="mx-auto max-w-[1400px] px-4 pb-10 pt-6 font-shelf-mono text-[12px] leading-relaxed sm:px-6 lg:px-12" style={{ color: OV.soft }}>
-      {credit && <p className="m-0"><a href={credit.href} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">{credit.text}</a></p>}
+      {credit && (
+        <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {credit.logo && (
+            <a href={credit.href} target="_blank" rel="noreferrer noopener" className="shrink-0">
+              <img src={credit.logo} alt={credit.logoAlt} className="block h-[10px] w-auto" />
+            </a>
+          )}
+          <a href={credit.href} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">{credit.text}</a>
+        </p>
+      )}
       <p className="m-0">My Media Shelf is made from your own {platform.name} data. Not affiliated with or endorsed by {platform.name}.</p>
     </footer>
   );
