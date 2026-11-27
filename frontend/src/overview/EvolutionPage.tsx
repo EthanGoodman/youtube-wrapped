@@ -75,13 +75,13 @@ function YearTotals({ months }: { months?: MonthPoint[] }) {
   return (
     <Card label="Your total hours each year" title={`${best.year} was your biggest year: ${num(best.hours)} hours`}>
       <Readout active={on != null}
-               text={on != null ? `${on}${on === thisYear ? " so far" : ""} · ${num(years.find((y) => y.year === on)?.hours ?? 0)} hours · open its Wrapped` : "Hover a year to see it. Click one to open its Wrapped."} />
+               text={on != null ? `${on}${on === thisYear ? " so far" : ""} · ${num(years.find((y) => y.year === on)?.hours ?? 0)} hours · open your year` : "Hover a year to see it. Click one to open your year."} />
       <div className="grid items-end gap-2" style={{ gridTemplateColumns: `repeat(${years.length},minmax(0,1fr))` }} onMouseLeave={() => setOn(null)}>
         {years.map((y) => (
           <Link key={y.year} to={`/wrapped?year=${y.year}`} className="group flex flex-col items-center gap-1 transition-opacity duration-150"
                 style={{ opacity: on != null && on !== y.year ? 0.35 : 1 }}
                 onMouseEnter={() => setOn(y.year)} onFocus={() => setOn(y.year)} onBlur={() => setOn(null)}
-                aria-label={`${y.year}: ${num(y.hours)} hours in total${y.year === thisYear ? " so far" : ""}. Open its Wrapped`}>
+                aria-label={`${y.year}: ${num(y.hours)} hours in total${y.year === thisYear ? " so far" : ""}. Open your year`}>
             <span className="flex h-[150px] w-full flex-col justify-end">
               <span className="text-center font-shelf-mono text-[11px]" style={y.year === best.year ? { color: OV.accent, fontWeight: 700 } : undefined}>{num(y.hours)}</span>
               <span className={`block w-full rounded-t-md group-hover:brightness-95 ${y.year === thisYear ? "border-2 border-dashed" : "border-2"}`}

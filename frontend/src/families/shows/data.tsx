@@ -142,3 +142,25 @@ export function KindSplitBar({ split }: { split: KindSplit }) {
     </div>
   );
 }
+
+/** One title on the shows home: a show or a movie, with its poster and totals. */
+export interface HomeItem {
+  key: string;
+  kind: "show" | "movie";
+  title: string;
+  poster: string | null;
+  backdrop: string | null;
+  year: string | null;
+  seasons?: number | null;
+  genres: string[];
+  count: number;
+  time_s: number;
+  watched?: number | null;
+  total?: number | null;
+  pct?: number | null;
+  status?: ShowStatus | null;
+  last_watched?: string | null;
+  first_watched?: string;
+  runtime_s?: number | null;
+  rank?: number;
+}

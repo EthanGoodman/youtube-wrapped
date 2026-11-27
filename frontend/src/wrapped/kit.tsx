@@ -3,7 +3,6 @@
    sets its colors; the parts read it from context so a card only says "teal" once. */
 import { ReactNode, createContext, useContext, useState } from "react";
 import { motion } from "framer-motion";
-import { platformName } from "../platform";
 import { OV } from "../overview/kit";
 import { img } from "./types";
 
@@ -53,7 +52,7 @@ export function WCard({ tone, children, footer = true, tag, ring = "tr" }: {
   );
 }
 
-/** "YouTube Wrapped · 2025": our own wordmark, never the service's logo. */
+/** "My Media Shelf   2025": our own name on every card, never a service's name or logo as the title. */
 export function Footer({ tag }: { tag?: string }) {
   const t = useTone();
   return (
@@ -69,7 +68,7 @@ export function Wordmark({ size = 15 }: { size?: number }) {
   return (
     <span className="flex items-center gap-1.5 font-ov-display font-extrabold tracking-[-0.01em]" style={{ fontSize: size }}>
       <span aria-hidden className="inline-block rounded-full border-2" style={{ width: size * 0.9, height: size * 0.9, borderColor: t.fg, background: OV.mustard }} />
-      {platformName()} Wrapped
+      My Media Shelf
     </span>
   );
 }

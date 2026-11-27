@@ -247,7 +247,7 @@ function Records() {
   return (
     <Band label="Records · your personal bests" title={r ? `${r.title}, ${num(r.count)} times in one day.` : "Your records"} link={["/records", "All your records"]}>
       <div className="grid gap-4 md:grid-cols-3">
-        <Card to={r ? songLink(r.key) + q : undefined} label="On repeat" bg={OV.mustard} loading={!music.data}
+        <Card to={r ? songLink(r.key) + q : undefined} label="Most played in a day" bg={OV.mustard} loading={!music.data}
               big={r ? `${num(r.count)}× in a day` : "–"} line={r ? <><strong>{r.title}</strong> by {r.artist}, {date(r.date)}</> : "No song twice in one day here."}
               pic={r ? <Cover src={r.cover} name={r.title} size="64px" /> : undefined} />
         <Card to={`/records${q}`} label="Longest streak" bg={OV.teal} fg={OV.paper} loading={!rec.data}

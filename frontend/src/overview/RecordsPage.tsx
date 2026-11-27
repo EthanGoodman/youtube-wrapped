@@ -176,7 +176,7 @@ function MusicMoments() {
     <section className="flex flex-col gap-3">
       <span className={kicker} style={{ color: OV.soft }}>Set by a song</span>
       <div className="grid gap-4 md:grid-cols-2">
-        {rep && card("On repeat", `${num(rep.count)}× in one day`, <><strong>{rep.title}</strong> by {rep.artist}, {date(rep.date)}</>, rep)}
+        {rep && card("Most played in a day", `${num(rep.count)}× in one day`, <><strong>{rep.title}</strong> by {rep.artist}, {date(rep.date)}</>, rep)}
         {sk && card("Most skipped · all time", `${num(sk.skips)} skips`, <><strong>{sk.title}</strong> by {sk.artist}. Still in your library?</>, sk)}
       </div>
     </section>

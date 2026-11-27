@@ -46,10 +46,6 @@ export function useCreatorShape(): "circle" | "poster" {
 }
 
 /** The current platform's theme (family, look, variants). */
-export function useTheme() {
-  return themeOf(usePlatform());
-}
-
 export function useCapability(capability: string): boolean {
   // until meta loads, assume yes so YouTube's layout doesn't jump
   const p = usePlatform();

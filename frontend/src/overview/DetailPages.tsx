@@ -292,16 +292,17 @@ export function VideoDetailPage() {
   const d = useStats<VideoDetail>(`video/${encodeURIComponent(id)}`);
   const v = d.data;
   const music = useFamily() === "music";
+  const shows = useFamily() === "shows";
   const n = useNoun();
   const { verbed } = useVerb();
   if (!v) return d.error ? <StatsFrame><p className="p-8">Not found.</p></StatsFrame> : <Loading />;
   const gone = v.video.status !== "ok";
   const short = v.video.bucket === "short";
-  const img = gone ? null : v.video.thumb_large ?? (music ? null : `https://i.ytimg.com/vi/${v.video.video_id}/hqdefault.jpg`);
+  const img = gone ? null : v.video.thumb_large ?? (music || shows ? null : `https://i.ytimg.com/vi/${v.video.video_id}/hqdefault.jpg`);
   const title = v.video.title && !v.video.title.startsWith("http") ? v.video.title : `Unavailable ${n.one}`;
   return (
     <StatsFrame>
-      <Header label={music ? "Track" : short ? "Short" : v.video.is_live ? "Live stream" : "Video"} title={title}
+      <Header label={music ? "Track" : shows ? (v.video.channel_id ? "Episode" : "Movie") : short ? "Short" : v.video.is_live ? "Live stream" : "Video"} title={title}
               image={music ? <Cover src={img} name={title} size="180px" ring={OV.paper} />
                      : img ? <img src={img} alt="" referrerPolicy="no-referrer" className={`shrink-0 rounded-xl border-2 object-cover ${short ? "aspect-[9/16] w-[130px]" : "aspect-video w-[300px]"}`} style={{ borderColor: OV.paper }} />
                          : <span className="flex aspect-video w-[300px] shrink-0 items-center justify-center rounded-xl border-2 p-4 text-center text-[13px]" style={{ borderColor: "#4A433B", color: OV.mute }}>Removed or private. Your history still remembers it.</span>}
@@ -311,7 +312,7 @@ export function VideoDetailPage() {
       <Body>
         <Numbers items={[[`You ${verbed} it`, `${num(v.watch_count)}×`], ["Time", duration(v.total_est_s)],
                          ["Length", v.video.duration_s ? duration(v.video.duration_s) : "–"],
-                         music ? [`First ${verbed}`, date(v.watches[0]?.local_iso)] : ["Uploaded", date(v.video.published_at)]]} />
+                         music ? [`First ${verbed}`, date(v.watches[0]?.local_iso)] : [shows ? "First aired" : "Uploaded", date(v.video.published_at)]]} />
         <div className="grid gap-4 lg:grid-cols-2">
           <Card label={`Every time you ${verbed} it`} title={`${num(v.watch_count)} ${v.watch_count === 1 ? "time" : "times"}`}>
             <ol className="flex flex-col">
@@ -400,7 +401,7 @@ export function YearDetailPage() {
       <Header label={`Your year on ${name}`} title={`${y.year}: ${num(Math.round(o.est_s / 3600))} hours`}
               image={<span className="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border-2 font-ov-display text-[30px] font-extrabold" style={{ background: OV.accent, color: OV.paper, borderColor: OV.paper }}>{String(y.year).slice(2)}</span>}
               lines={[`${games ? "" : `${num(o.videos)} ${n} · `}${num(o.unique_channels)} ${cr.many} · ${num(o.active_days)} days${change ? ` · ${change}` : ""}`]}
-              action={<Link to={`/wrapped?year=${y.year}${q ? `&${q.slice(1)}` : ""}`} className="inline-flex min-h-10 shrink-0 items-center rounded-[10px] px-4 text-[15px] font-bold" style={{ background: OV.mustard, color: OV.ink }}>Open {y.year} Wrapped</Link>} />
+              action={<Link to={`/wrapped?year=${y.year}${q ? `&${q.slice(1)}` : ""}`} className="inline-flex min-h-10 shrink-0 items-center rounded-[10px] px-4 text-[15px] font-bold" style={{ background: OV.mustard, color: OV.ink }}>Open your {y.year}</Link>} />
       <Body>
         <Numbers items={[["Hours", hoursShort(o.est_s)], ...(games ? [] : [[n.charAt(0).toUpperCase() + n.slice(1), num(o.videos)] as [string, string]]), [cr.Many, num(o.unique_channels)], [`Days you ${verbed}`, pct(o.pct_days_active), `${num(o.active_days)} days`]]} />
         <Card label={`Top ${cr.many}`}><FaceRow items={y.top_channels} /></Card>

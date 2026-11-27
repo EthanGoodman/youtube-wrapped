@@ -24,16 +24,6 @@ export interface CardDef<T = WrappedData> {
   when?: (d: T) => boolean;
 }
 
-/** The old-layout pages still use a small play mark for YouTube's tab (not on any Wrapped card). */
-export function YtMark({ size = 20 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden>
-      <rect x="2" y="7" width="28" height="18" rx="6" fill="#fff" />
-      <path d="M13 11.5v9l8-4.5z" fill="#ff0033" />
-    </svg>
-  );
-}
-
 export function CountUp({ to, duration = 1.6, format = num }: { to: number; duration?: number; format?: (n: number) => string }) {
   const [v, setV] = useState(MotionGlobalConfig.skipAnimations ? to : 0);
   useEffect(() => {

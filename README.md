@@ -1,6 +1,6 @@
 # My Media Shelf
 
-A local, private stats dashboard and year-in-review ("Wrapped") for the apps you use, built from each app's own data export (think stats.fm, but for everything). Everything runs on your machine. The only things that leave it are metadata lookups (e.g. video/channel IDs to the YouTube Data API).
+A local, private stats dashboard and year-in-review ("Your Year") for the apps you use, built from each app's own data export (think stats.fm, but for everything). Everything runs on your machine. The only things that leave it are metadata lookups (e.g. video/channel IDs to the YouTube Data API).
 
 ## Platforms
 
@@ -17,7 +17,7 @@ A local, private stats dashboard and year-in-review ("Wrapped") for the apps you
 | Epic Games | ✅ Supported, unofficial (see [Epic Games](#epic-games)) |
 | PlayStation | ✅ Supported, unofficial (see [PlayStation](#playstation)) |
 
-Every platform uses the same layout and look (top lists, patterns, records, evolution and a Wrapped story), worded for what it is: channels and videos, shows and episodes, artists and songs. The steps below cover YouTube.
+Every platform uses the same layout and look (top lists, patterns, records, evolution and a Your Year story), worded for what it is: channels and videos, shows and episodes, artists and songs. The steps below cover YouTube.
 
 
 ## Setup
@@ -84,7 +84,7 @@ python backend/cli.py enrich   # fetch video/channel details from the API
 python run.py
 ```
 
-That's the one command: it builds the frontend the first time (needs Node.js), then serves everything at **http://localhost:8000** and opens your browser on the **hub**: one tile per platform, with links to its stats and its Wrapped. YouTube lives at **http://localhost:8000/youtube** (older links without `/youtube` still work). It only listens on your own machine (`127.0.0.1`), never on your network. Options: `--port 9000`, `--no-browser`, `--rebuild`.
+That's the one command: it builds the frontend the first time (needs Node.js), then serves everything at **http://localhost:8000** and opens your browser on the **hub**: one tile per platform, with links to its stats and its Your Year story. YouTube lives at **http://localhost:8000/youtube** (older links without `/youtube` still work). It only listens on your own machine (`127.0.0.1`), never on your network. Options: `--port 9000`, `--no-browser`, `--rebuild`.
 
 What's in it (every page follows the time-range chips at the top: 4 weeks, 6 months, this year, any year, lifetime, or a custom range, and compares against the previous equal period):
 
@@ -100,13 +100,13 @@ The **All · Videos · Shorts** switch (next to the time range) flips every page
 
 Thumbnails and channel avatars load straight from YouTube's image servers, so your browser requests those images from Google. Fonts are bundled, so nothing else is loaded from the internet.
 
-## 5. Wrapped
+## 5. Your Year
 
-Click **Wrapped** in the top bar, pick a year, and get a Spotify-Wrapped-style story: about 15 full-screen cards (total time, your #1 channel and top 5 counting long-form videos only, your top Shorts channels, top video, top category and genres, Shorts vs long-form, watch clock, biggest day, streak, latest night, discovery of the year, your viewer personality, and a summary).
+Click **Your Year** in the top bar, pick a year, and get a full-screen story of it: about 15 full-screen cards (total time, your #1 channel and top 5 counting long-form videos only, your top Shorts channels, top video, top category and genres, Shorts vs long-form, watch clock, biggest day, streak, latest night, discovery of the year, your viewer personality, and a summary).
 
 - Tap/click the right side or press → to go forward, left side or ← to go back, hold or press Space to pause.
 - The ⬇ button saves the current card as a **1080×1920 PNG** (phone story size). On the last card, **Save share image** saves the summary.
-- The **All · Videos · Shorts** switch under the story makes the whole Wrapped about everything, long-form videos only, or Shorts only (it starts on whatever the dashboard switch was set to). Cards made in Videos or Shorts mode are labelled "Videos only" / "Shorts only", including in saved images.
+- The **All · Videos · Shorts** switch under the story makes the whole story about everything, long-form videos only, or Shorts only (it starts on whatever the dashboard switch was set to). Cards made in Videos or Shorts mode are labelled "Videos only" / "Shorts only", including in saved images.
 - Add `&still` to the URL to skip the animations.
 
 **Viewer personality.** `personalities.toml` defines the personalities (Night Owl, Binger, Loyalist, Explorer, Shorts Scroller, Gamer, Sleep Streamer, ...). Each one looks at one metric for the year (for example `night_share`, the share of videos started between midnight and 5am) and has a threshold. The one that beats its threshold by the most wins, and the card says why. Edit the thresholds, wording or emoji and reload the page; the file lists every available metric.
@@ -142,7 +142,7 @@ TMDB matches are cached; if one is wrong, fix it in `data/netflix/overrides.toml
 What the Netflix pages add:
 - **Shows** page: how far you got into each show (episodes and seasons, against TMDB's episode list), marked *Finished* (watched up to the latest episode), *Watching* (watched in the last 30 days) or *Dropped*; your fastest seasons; rewatches; your movies.
 - **Home** shows episodes vs movies and your show progress; **Top** has a Movies tab; **Records** has your fastest season.
-- **Wrapped** has its own Netflix story (posters, Top 5, fastest binge, finished vs dropped, shows vs movies) and its own personalities in `personalities-netflix.toml`, edited the same way as YouTube's `personalities.toml`.
+- **Your Year** has its own Netflix story (posters, Top 5, fastest binge, finished vs dropped, shows vs movies) and its own personalities in `personalities-netflix.toml`, edited the same way as YouTube's `personalities.toml`.
 
 Notes on the data:
 - The quick download has dates only: watch time comes from TMDB runtimes (or `fallback_episode_minutes` / `fallback_movie_minutes` in `config.toml`), and the watch clock, heatmap and night/morning records stay hidden until you add the full export.
@@ -175,7 +175,7 @@ Which playbacks count:
 - Trailers and promos never count. Only the title, start time and seconds watched are kept, never the city, zip code, internet provider or device.
 - A profile's history starts when the profile was made, so viewing from before then needs that older profile's history and picks.
 
-TMDB fixes go in `data/prime_video/overrides.toml`, the same way as Netflix. Wrapped personalities are in `personalities-prime_video.toml`.
+TMDB fixes go in `data/prime_video/overrides.toml`, the same way as Netflix. Your Year personalities are in `personalities-prime_video.toml`.
 
 ## Spotify
 
@@ -193,7 +193,7 @@ Notes on the data:
 - A **stream** is a play of 30 seconds or more (Spotify's own rule; stats.fm counts the same way). Shorter plays are counted per song as skips.
 - Only what the stats use is kept: never your IP address, country or username. Podcasts, audiobooks and video plays are skipped.
 - Spotify's developer API isn't used: new apps may only make a few hundred requests a day and get no genres.
-- Wrapped has its own music story and listener personalities in `personalities-spotify.toml`.
+- Your Year has its own music story and listener personalities in `personalities-spotify.toml`.
 
 ## Steam
 
@@ -207,10 +207,10 @@ Notes on the data:
 
 What's real and what isn't known: Steam only gives lifetime hours per game, never when you played. So nothing is guessed:
 - **Lifetime hours** per game are exact, and count in the all-time totals and top games.
-- **Your past** is told by your **achievement unlocks**, which are real, timestamped moments of play. They drive the calendar, the hours of the day you play, each year's most active game, records (rarest unlock, latest night…) and Wrapped.
+- **Your past** is told by your **achievement unlocks**, which are real, timestamped moments of play. They drive the calendar, the hours of the day you play, each year's most active game, records (rarest unlock, latest night…) and Your Year.
 - **Hours by day** start when the app starts tracking: it checks your library hourly while it runs, and the growth from one day's last check to the next day's is that day's play. If the app wasn't running for a few days, that growth can't be pinned to a day, so it counts in lifetime totals only.
 
-What's stored: per game its name, minutes and last-played time; per achievement its name, description, unlock time and rarity; genres from the Steam store. Nothing about friends or your profile. Wrapped has its own games story and player personalities in `personalities-steam.toml`.
+What's stored: per game its name, minutes and last-played time; per achievement its name, description, unlock time and rarity; genres from the Steam store. Nothing about friends or your profile. Your Year has its own games story and player personalities in `personalities-steam.toml`.
 
 ## Epic Games
 
@@ -226,7 +226,7 @@ Epic has no public API or export for playtime, so this reads your own data from 
 
 It works like Steam: lifetime hours are exact, your past is told by achievement unlocks, and hours by day start when tracking begins. Epic also says when you got each game. Games without achievements (Fortnite, GTA V) count in lifetime hours and top games, never on invented dates.
 
-What's stored: per game its name, minutes, cover art and store link; per achievement its name, description, unlock time and rarity. Nothing about friends, purchases or your account. Wrapped uses `personalities-epic.toml`.
+What's stored: per game its name, minutes, cover art and store link; per achievement its name, description, unlock time and rarity. Nothing about friends, purchases or your account. Your Year uses `personalities-epic.toml`.
 
 ## PlayStation
 
@@ -242,7 +242,7 @@ Sony has no public API or export for this, so it reads your own data from the Pl
 
 PlayStation says more than Steam or Epic: for PS4 and PS5 games, lifetime hours, **first and last played** and how many **sessions**; trophies with when you earned them, their type and how rare they are, including PS3 and Vita games. Hours by day start when tracking begins, like the other game platforms.
 
-What's stored: per game its name, minutes, first/last played, sessions and picture; per trophy its name, description, type, when you earned it and its rarity. Nothing about friends, messages or your account. Wrapped uses `personalities-playstation.toml`.
+What's stored: per game its name, minutes, first/last played, sessions and picture; per trophy its name, description, type, when you earned it and its rarity. Nothing about friends, messages or your account. Your Year uses `personalities-playstation.toml`.
 
 ## Instagram
 
@@ -250,15 +250,15 @@ What's stored: per game its name, minutes, first/last played, sessions and pictu
 2. **Create export** → your Instagram → **Export to device**, with **Date range: All time**, **Format: JSON** and **Media quality: Low**.
 3. When Instagram emails you (hours to a few days), add the .zip (or every part) on the **Data sources** page, or put it in `data/instagram/` and run `python backend/cli.py ingest --platform instagram`.
 
-What it shows, all from real dated actions: likes and the accounts you like most, your chats (messages both ways, who sent more), the posts and reels you shared and with whom, hashtags you like, follows, your own posts and stories, when you're active, records, and Wrapped. Instagram doesn't export time spent, so there are no hours; it only exports about a week of videos watched and a month of stories viewed, shown as exactly that.
+What it shows, all from real dated actions: likes and the accounts you like most, your chats (messages both ways, who sent more), the posts and reels you shared and with whom, hashtags you like, follows, your own posts and stories, when you're active, records, and Your Year. Instagram doesn't export time spent, so there are no hours; it only exports about a week of videos watched and a month of stories viewed, shown as exactly that.
 
-What's stored: per action its kind, when, and which account or chat; for messages, who sent it and whether it was a shared post. **Never** message text, captions, photos, or the login, device, location and payment files. Wrapped uses `personalities-instagram.toml`.
+What's stored: per action its kind, when, and which account or chat; for messages, who sent it and whether it was a shared post. **Never** message text, captions, photos, or the login, device, location and payment files. Your Year uses `personalities-instagram.toml`.
 
 ## All games (combined)
 
 With more than one game platform, **All games** puts them together: open it from the shelf's **+ more** slot, or **All platforms** on any game platform's pages. The same game on several platforms (Rocket League on Epic and PlayStation, GTA V…) becomes one game whose hours, achievements/trophies and dates are each platform's real numbers added up, with the split per platform shown.
 
-Games are matched by name: symbols, platform tags and edition words are cleaned off, then the names are compared (a near match counts, but sequel numbers must agree, so "Black Ops II" never merges with "Black Ops III"). For a rename or a wrong match, edit `game-matches.toml`. It rebuilds whenever a game platform syncs or builds. Wrapped uses `personalities-allgames.toml`.
+Games are matched by name: symbols, platform tags and edition words are cleaned off, then the names are compared (a near match counts, but sequel numbers must agree, so "Black Ops II" never merges with "Black Ops III"). For a rename or a wrong match, edit `game-matches.toml`. It rebuilds whenever a game platform syncs or builds. Your Year uses `personalities-allgames.toml`.
 
 ## Crunchyroll
 
@@ -282,7 +282,7 @@ Games are matched by name: symbols, platform tags and edition words are cleaned 
    ```
    If the cookie has expired (you logged out), copy a fresh `etp_rt`. Re-run both commands any time for new episodes.
 
-What you get: real watch time (how far into each episode you got) and real times of day, show progress against every episode out, the **Anime** tab (sub vs dub, simulcast watching, studios, the season each series aired, AniList scores and tags), series pages with an episode checklist, and a Crunchyroll Wrapped story with anime personalities (`personalities-crunchyroll.toml`).
+What you get: real watch time (how far into each episode you got) and real times of day, show progress against every episode out, the **Anime** tab (sub vs dub, simulcast watching, studios, the season each series aired, AniList scores and tags), series pages with an episode checklist, and a Crunchyroll Your Year story with anime personalities (`personalities-crunchyroll.toml`).
 
 Notes on the data:
 - Crunchyroll keeps only your **latest** play of each episode, so rewatches aren't visible.

@@ -29,8 +29,8 @@ This creates `backend/ytw/connectors/<id>/__init__.py` (a manifest plus a workin
 
 1. Replace the sample fixture with a small, **made-up** file in the platform's real export format (never a real export).
 2. Adapt `build()` to parse it into `View` / `Item` / `Creator` rows (`connectors/store.py`) and fill in the manifest's TODOs.
-3. Keep `pytest` green: the contract in `backend/tests/connector_contract.py` checks re-imports don't duplicate, unknown fields don't break the import, there's no network use, and the API and Wrapped answer for the platform.
-4. Add its look as one entry in `frontend/src/themes.tsx` (see *Designing a platform* below) and its Wrapped personalities in `personalities-<id>.toml` if it needs its own.
+3. Keep `pytest` green: the contract in `backend/tests/connector_contract.py` checks re-imports don't duplicate, unknown fields don't break the import, there's no network use, and the API and Your Year story answer for the platform.
+4. Add it to `frontend/src/themes.tsx` (see *Designing a platform* below) and its Your Year personalities in `personalities-<id>.toml` if it needs its own.
 
 Network calls go through `ytw/net.py`, secrets through `ytw/secrets.py` (list their names in the manifest).
 
@@ -38,19 +38,19 @@ Platforms with a sign-in (Spotify, Trakt, Google, Strava…) declare an `OAuthSp
 
 ## Designing a platform
 
-Pages come from the platform's **family**: `videos` (YouTube) or `shows` (Netflix, Crunchyroll, Prime Video, Disney+, Trakt…). Music, games and social families arrive with their chapters. A new platform in an existing family is **one entry in `frontend/src/themes.tsx`**, not new pages:
+Every platform shares **one look of our own** (cream stats pages, the shelf for the hub). Pages come from the platform's **family**: videos, shows, music, games or social. A new platform in an existing family needs no new pages:
 
-- `family`, `creatorShape` (round avatars or 2:3 posters), the hub `tile`, the Wrapped look
-- shows family: a `shell` (start from `NETFLIX_LOOK` or `CRUNCHYROLL_LOOK` and change what differs), `colors` for the page and `chart` colors; `anime: true` for the anime layouts
+- `frontend/src/themes.tsx`: its `family` and `creatorShape` (round avatars or 2:3 posters), and its spine colors in `SHELF` (our own colors, never the service's brand colors)
+- `frontend/src/overview/kit.tsx`: its accent in `ACCENTS`, and a data credit in `CREDITS` if a source's terms ask for one (TMDB, AniList…)
 
 Checklist:
 
-1. **Research the real app first** (web and phone): its colors, type, corner radius, nav pattern, icon style. Aim for "feels like the service", not a copy: our own **W** mark, free fonts, none of its logos, artwork or trademarks.
+1. **Never copy the service.** No logos, brand colors, fonts, layouts or the names of its features ("Wrapped", "Replay", "Recap", "On Repeat"…). Name the service in plain text only, and say we're not affiliated.
 2. **It stays a stats page.** No Play, Continue watching, My List or other controls that pretend to stream.
-3. **No cross-platform leaks**: no other service's name, colors or wording. Use the platform's name from the API, never a hard-coded one.
+3. **No cross-platform leaks**: no other service's name or wording. Use the platform's name from the API, never a hard-coded one.
 4. **Charts**: one-hue ramp in the accent, dark to bright, readable on the card color.
-5. **Check spacing and padding at phone (375px) and laptop (1300px) widths**, every page and the Wrapped story, hover and open-menu states included.
-6. Changing a shared shell or page? Screenshot every platform before and after and compare: the others must not move.
+5. **Check spacing and padding at phone (375px) and laptop (1300px) widths**, every page and the Your Year story, hover and open-menu states included.
+6. Changing a shared page? Screenshot every platform before and after and compare: the others must not move.
 
 ## Dependencies
 

@@ -20,31 +20,31 @@ type MoreLink = [string, string, string?];
    look for on purpose live behind "More" (the third item is a capability the platform needs for that link). */
 const NAV: Record<Family, { tabs: Tab[]; more: MoreLink[] }> = {
   videos: {
-    tabs: [["/", "Overview", true], ["/top/channels", "Top channels"], ["/evolution", "Evolution"], ["/patterns", "Patterns"], ["/records", "Records"], ["/wrapped", "Wrapped"]],
+    tabs: [["/", "Overview", true], ["/top/channels", "Top channels"], ["/evolution", "Evolution"], ["/patterns", "Patterns"], ["/records", "Records"], ["/wrapped", "Your Year"]],
     more: [["/top/videos", "Top videos"], ["/top/genres", "Top genres"], ["/ads", "Ads you saw", "ads"], ["/search", "Search history", "search"]],
   },
   shows: {
     // "Top shows" takes the platform's word (Top series); Anime is Crunchyroll's own tab
-    tabs: [["/", "Overview", true], ["/top/channels", "Top shows"], ["/shows", "How far you got"], ["/anime", "Anime", false, "anime"], ["/patterns", "Patterns"], ["/records", "Records"], ["/wrapped", "Wrapped"]],
+    tabs: [["/", "Overview", true], ["/top/channels", "Top shows"], ["/shows", "How far you got"], ["/anime", "Anime", false, "anime"], ["/patterns", "Patterns"], ["/records", "Records"], ["/wrapped", "Your Year"]],
     more: [["/evolution", "Evolution"], ["/top/genres", "Top genres"], ["/top/movies", "Top movies", "!anime"]],
   },
   // music, from the priority table: top tracks / artists / albums / genres, evolution and records up front;
   // patterns (stats.fm-style clock and days) as a nice-to-have
   music: {
     tabs: [["/", "Overview", true], ["/top/videos", "Top tracks"], ["/top/channels", "Top artists"], ["/top/albums", "Top albums"],
-           ["/top/genres", "Genres", false, "genres"], ["/evolution", "Evolution"], ["/records", "Records"], ["/wrapped", "Wrapped"]],
+           ["/top/genres", "Genres", false, "genres"], ["/evolution", "Evolution"], ["/records", "Records"], ["/wrapped", "Your Year"]],
     more: [["/patterns", "Patterns"]],
   },
   // games, from the priority table: hours played and top games; evolution, patterns, records; genres as a nice-to-have.
   // Achievements are the games family's own tab (dated history even before the app tracked playtime)
   games: {
     // games say little beyond lifetime totals and achievements: one rich Overview, the full list, achievements, Wrapped
-    tabs: [["/", "Overview", true], ["/top/channels", "All games"], ["/achievements", "Achievements", false, "achievements"], ["/wrapped", "Wrapped"]],
+    tabs: [["/", "Overview", true], ["/top/channels", "All games"], ["/achievements", "Achievements", false, "achievements"], ["/wrapped", "Your Year"]],
     more: [],
   },
   // social (Instagram first): no time spent, so it's about who and when, from real dated actions
   social: {
-    tabs: [["/", "Overview", true], ["/people", "People"], ["/activity", "Activity"], ["/wrapped", "Wrapped"]],
+    tabs: [["/", "Overview", true], ["/people", "People"], ["/activity", "Activity"], ["/wrapped", "Your Year"]],
     more: [],
   },
 };
@@ -159,7 +159,7 @@ export function TopBar() {
             <Link to={`/wrapped${wq}year=${wrappedYear}`}
                   className="inline-flex min-h-10 items-center whitespace-nowrap rounded-[10px] px-4 text-[15px] font-bold hover:brightness-105"
                   style={{ background: OV.mustard, color: OV.ink }}>
-              Your {wrappedYear} Wrapped
+              Your {wrappedYear}
             </Link>
           )}
         </div>
@@ -345,7 +345,27 @@ export function StatsFrame({ children }: { children: ReactNode }) {
     <div className="min-h-[100dvh] font-shelf-sans" style={{ background: OV.bg, color: OV.ink, colorScheme: "light" }}>
       <TopBar />
       {meta.error ? <p className="mx-auto max-w-[1400px] p-6">Can't reach your data. {meta.error.message}</p> : children}
+      <CreditsFooter platform={meta.data?.platform} />
     </div>
+  );
+}
+
+/** Data credits each source's terms ask for, wording as their terms give it. */
+const CREDITS: Record<string, { href: string; text: string }> = {
+  netflix: { href: "https://www.themoviedb.org", text: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." },
+  prime_video: { href: "https://www.themoviedb.org", text: "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." },
+  crunchyroll: { href: "https://anilist.co", text: "Studios and seasons from AniList." },
+};
+
+/** The small print at the bottom of every stats page: whose data credits apply, and that we're not the service. */
+function CreditsFooter({ platform }: { platform?: { id: string; name: string } }) {
+  if (!platform) return null;
+  const credit = CREDITS[platform.id];
+  return (
+    <footer className="mx-auto max-w-[1400px] px-4 pb-10 pt-6 font-shelf-mono text-[12px] leading-relaxed sm:px-6 lg:px-12" style={{ color: OV.soft }}>
+      {credit && <p className="m-0"><a href={credit.href} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">{credit.text}</a></p>}
+      <p className="m-0">My Media Shelf is made from your own {platform.name} data. Not affiliated with or endorsed by {platform.name}.</p>
+    </footer>
   );
 }
 

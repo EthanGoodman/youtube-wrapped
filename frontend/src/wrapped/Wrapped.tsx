@@ -24,7 +24,7 @@ import { AnyWrapped, WrappedData, WrappedMode } from "./types";
 function useBrand() {
   const p = useMeta().data?.platform;
   const id = p?.id ?? "youtube";
-  return { name: p?.name ?? "YouTube", file: `${id}-wrapped` };
+  return { name: p?.name ?? "YouTube", file: `${id}-your-year` };
 }
 
 const SECONDS_PER_CARD = 7;
@@ -57,7 +57,7 @@ function ModeSwitch({ mode, onChange, dark = false }: { mode: WrappedMode; onCha
   if (!useCapability("shorts")) return null;
   return (
     <div onPointerDown={(e) => e.stopPropagation()}>
-      <Seg label="Wrapped content" dark={dark} value={mode} options={MODES} onChange={onChange} />
+      <Seg label="Story content" dark={dark} value={mode} options={MODES} onChange={onChange} />
     </div>
   );
 }
@@ -96,7 +96,7 @@ function YearPicker({ mode, setMode }: { mode: WrappedMode; setMode: (m: Wrapped
   return (
     <div className="min-h-[100dvh] font-shelf-sans" style={{ background: OV.bg, color: OV.ink, colorScheme: "light" }}>
       <TopBar />
-      <PageHeader label={`${brand.name} Wrapped`} title="Pick a year for your story.">
+      <PageHeader label={`Your ${brand.name} year`} title="Pick a year for your story.">
         <p className="text-[17px]" style={{ color: OV.mute }}>A short story of your year: {games ? "your most active game, your achievements, your habits" : "your #1, your hours, your habits"}. Save any card as an image.</p>
         <ModeSwitch mode={mode} onChange={setMode} dark />
       </PageHeader>
@@ -113,7 +113,7 @@ function YearPicker({ mode, setMode }: { mode: WrappedMode; setMode: (m: Wrapped
                         className="flex aspect-[5/4] flex-col justify-between rounded-2xl border-2 p-4 transition-transform hover:-translate-y-1 sm:p-5"
                         style={{ background: bg, color: fg, borderColor: OV.ink }}>
                     <span className="flex items-start justify-between gap-2">
-                      <span className={kicker}>{y === thisYear ? "So far" : "Wrapped"}</span>
+                      <span className={kicker}>{y === thisYear ? "So far" : "Your year"}</span>
                       {t && <Avatar src={t.avatar_url} name={t.title} size={72} ring={fg === OV.paper ? OV.paper : OV.ink} />}
                     </span>
                     <span className="flex flex-col gap-1">

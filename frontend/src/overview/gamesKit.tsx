@@ -60,7 +60,7 @@ export function YearsRow({ rows }: { rows: YearRow[] }) {
           {shown.map((y) => (
             <li key={y.year} className="w-[130px] shrink-0 snap-start lg:w-auto lg:min-w-0">
               <Link to={`/wrapped?year=${y.year}`} className="group flex flex-col items-start gap-2"
-                    aria-label={`${y.year}: ${y.top ? `most active in ${y.top.game.title}` : "tracked play"}. Open ${y.year} Wrapped`}>
+                    aria-label={`${y.year}: ${y.top ? `most active in ${y.top.game.title}` : "tracked play"}. Open your ${y.year}`}>
                 <span className="relative w-full">
                   <Poster src={y.top?.game.poster} name={y.top?.game.title ?? String(y.year)} width="100%"
                           className="transition-transform duration-150 group-hover:-translate-y-0.5" />

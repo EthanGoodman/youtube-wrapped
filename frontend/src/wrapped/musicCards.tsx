@@ -139,7 +139,7 @@ export const MUSIC_CARDS: MCard[] = [
     ),
   },
   {
-    id: "on-repeat", label: "On repeat",
+    id: "on-repeat", label: "Most played in a day",
     when: (d) => !!d.on_repeat,
     render: (d) => {
       const r = d.on_repeat!;

@@ -26,7 +26,7 @@ export function ReignTimeline({ rows, calendarYears = false }: { rows: YearTop[]
   const games = useFamily() === "games";
   const note = (
     <p className="font-shelf-mono text-[12px]" style={{ color: OV.soft }}>
-      {tm.Unit} are what you {verbed} of that {cr.one}{calendarYears ? " in those calendar years" : ""}. Pick a year to open its Wrapped.
+      {tm.Unit} are what you {verbed} of that {cr.one}{calendarYears ? " in those calendar years" : ""}. Pick a year to open it.
     </p>
   );
   // games: the box art is the point, so each year is a big cover with the title and hours under it, like the top 10 row
@@ -41,7 +41,7 @@ export function ReignTimeline({ rows, calendarYears = false }: { rows: YearTop[]
             return (
               <li key={y.year} className="w-[130px] shrink-0 snap-start lg:w-auto lg:min-w-0">
                 <Link to={`/wrapped?year=${y.year}`} className="group flex flex-col items-start gap-2"
-                      aria-label={`${y.year}: your #1 was ${y.title ?? "unknown"}, ${tm.fmt(y.time_s)}. Open ${y.year} Wrapped`}>
+                      aria-label={`${y.year}: your #1 was ${y.title ?? "unknown"}, ${tm.fmt(y.time_s)}. Open your ${y.year}`}>
                   <span className="relative w-full">
                     <Poster src={y.avatar_url} name={y.title} width="100%" className="transition-transform duration-150 group-hover:-translate-y-0.5" />
                     <span className="absolute -left-2 -top-2 rounded-full border-[3px] px-2.5 py-1 font-ov-display text-[14px] font-extrabold leading-none"
@@ -81,7 +81,7 @@ export function ReignTimeline({ rows, calendarYears = false }: { rows: YearTop[]
                       <Link key={y.year} to={`/wrapped?year=${y.year}`}
                             className="rounded-full border px-2 py-0.5 font-shelf-mono text-[11px] hover:underline"
                             style={{ borderColor: OV.ink, background: star ? OV.paper : "transparent" }}
-                            aria-label={`${y.year}: ${tm.fmt(y.time_s)} of ${g.first.title ?? `this ${cr.one}`}. Open ${y.year} Wrapped`}>
+                            aria-label={`${y.year}: ${tm.fmt(y.time_s)} of ${g.first.title ?? `this ${cr.one}`}. Open your ${y.year}`}>
                         {y.year} · {tm.fmt(y.time_s)}
                       </Link>
                     ))}
@@ -94,7 +94,7 @@ export function ReignTimeline({ rows, calendarYears = false }: { rows: YearTop[]
             return g.years.length === 1 ? (
               <li key={g.from} className="min-w-0" style={{ gridColumn: style.gridColumn }}>
                 <Link to={`/wrapped?year=${g.from}`} className={`${cls} group hover:brightness-[0.98]`} style={style}
-                      aria-label={`${g.from}: your #1 was ${g.first.title ?? "unknown"}, ${tm.fmt(g.total_s)}. Open ${g.from} Wrapped`}>
+                      aria-label={`${g.from}: your #1 was ${g.first.title ?? "unknown"}, ${tm.fmt(g.total_s)}. Open your ${g.from}`}>
                   {body}
                 </Link>
               </li>
@@ -105,7 +105,7 @@ export function ReignTimeline({ rows, calendarYears = false }: { rows: YearTop[]
         </ol>
       </ScrollRow>
       <p className="font-shelf-mono text-[12px]" style={{ color: OV.soft }}>
-        {tm.Unit} are what you {verbed} of that {cr.one}{calendarYears ? " in those calendar years" : ""}. Pick a year to open its Wrapped.
+        {tm.Unit} are what you {verbed} of that {cr.one}{calendarYears ? " in those calendar years" : ""}. Pick a year to open it.
       </p>
     </>
   );

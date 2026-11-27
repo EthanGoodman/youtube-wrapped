@@ -87,7 +87,7 @@ class Client:
         status, body = self._call("POST", f"{API}/auth/v1/token",
                                   {"Authorization": f"Basic {basic}", "Cookie": f"etp_rt={self.etp_rt}"},
                                   {"grant_type": "etp_rt_cookie", "scope": "offline_access", "device_id": self.device_id,
-                                   "device_name": "Wrapped history export", "device_type": "com.crunchyroll.desktop.windows"})
+                                   "device_name": "My Media Shelf history export", "device_type": "com.crunchyroll.desktop.windows"})
         if status in (400, 401, 403) or not body or "access_token" not in body:
             raise CookieExpired(
                 f"Crunchyroll didn't accept the cookie (HTTP {status}). Copy a fresh etp_rt from your logged-in browser "
