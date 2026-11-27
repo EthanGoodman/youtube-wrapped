@@ -5,7 +5,7 @@ import { Link, useCapability, usePlatform } from "../platform";
 import { WatchInfo, useMeta, useStats } from "../api";
 import { useFilters, useLinkQuery } from "../filters";
 import { clockTime, date, duration, num } from "../format";
-import { Cover, OV, PageBody, PageHeader, Poster, ScrollRow, Skeleton, StatsFrame, kicker, useCreator, useFamily, useNoun } from "./kit";
+import { Cover, OV, PageBody, PageHeader, Poster, ScrollRow, Skeleton, StatsFrame, kicker, useCreator, useFamily, useNoun, useVerb } from "./kit";
 import { Binge, EpisodeDay } from "../families/shows/data";
 import { periodTitle, spanLabel } from "./takeaways";
 
@@ -72,6 +72,7 @@ function BigRecords({ r }: { r: RecordsResponse }) {
   const n = useNoun();
   const ov = useStats<{ active_days: number; days: number }>("overview");
   const hasTimes = useCapability("time_of_day");
+  const { verb } = useVerb();  // watching, listening, playing
   const s = r.streaks.longest;
   const d = r.biggest_day.by_count;
   const t = r.biggest_day.by_time;
@@ -88,7 +89,7 @@ function BigRecords({ r }: { r: RecordsResponse }) {
         )}
       </Big>
       <Big label="Biggest day" bg={OV.mustard} value={d ? `${num(d.count)} ${d.count === 1 ? n.one : n.many}` : "–"}
-           detail={d ? <>on {date(d.date)}{t && t.date !== d.date ? <>. Most time in a day: <strong>{duration(t.time_s)}</strong> on {date(t.date)}.</> : <>, {duration(d.time_s)} of watching.</>}</> : "Nothing in this period."} />
+           detail={d ? <>on {date(d.date)}{t && t.date !== d.date ? <>. Most time in a day: <strong>{duration(t.time_s)}</strong> on {date(t.date)}.</> : <>, {duration(d.time_s)} of {verb}ing.</>}</> : "Nothing in this period."} />
       {/* without times there are no sittings: how many days you watched at all instead */}
       {!l && ov.data ? (
         <Big label="Days you watched" bg={OV.paper} value={num(ov.data.active_days)}
