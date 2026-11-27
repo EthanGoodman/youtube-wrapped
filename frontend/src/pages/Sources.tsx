@@ -122,7 +122,7 @@ export function Sources() {
           {[["01", "Ask", "Request your history on the app's own site."],
             ["02", "Wait", "Minutes for some, up to a month for others."],
             ["03", "Drop", "Drop the file here. It stays on this computer."]].map(([n, t, d]) => (
-            <li key={n} className="flex items-baseline gap-4 bg-[#141312] py-4 pr-4 sm:py-5">
+            <li key={n} className="flex items-baseline gap-4 bg-[#141312] py-4 pr-4 sm:py-5 sm:pl-8 sm:first:pl-0">
               <span className="font-shelf-mono text-[13px]" style={{ color: MUSTARD }}>{n}</span>
               <span>
                 <span className="block font-shelf-display text-[34px] uppercase leading-none">{t}</span>
