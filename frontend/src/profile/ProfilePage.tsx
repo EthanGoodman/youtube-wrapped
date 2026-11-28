@@ -6,7 +6,7 @@
    editor: change things where they are and save from the bar at the bottom. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, PlatformSummary, TopResponse, appToken, csrfToken, getJson, sendJson, usePlatforms } from "../api";
+import { ApiError, PlatformSummary, TopResponse, appToken, csrfToken, detailText, getJson, sendJson, usePlatforms } from "../api";
 import { compact, num } from "../format";
 import { HubLink } from "../platform";
 import { shelfColors } from "../themes";
@@ -142,9 +142,13 @@ function shelfApps(list: PlatformSummary[]) {
 }
 
 interface Draft { display_name: string; bio: string; account_private: boolean; banner_apps: string[]; favorites: Favorite[]; visibility: Record<string, Vis> }
+/** One favorite per kind, in shelf order (profiles saved under the old one-per-app rule can hold several of a kind). */
+function onePerKind(favs: Favorite[]): Favorite[] {
+  return KINDS.map((k) => favs.find((f) => f.kind === k)).filter((f): f is Favorite => !!f);
+}
 const draftOf = (p: Profile): Draft => ({
   display_name: p.display_name ?? "", bio: p.bio ?? "", account_private: p.account_private, banner_apps: p.banner_apps ?? [],
-  favorites: [...(p.favorites ?? [])], visibility: { favorites: "public", apps: "public", years: "public", ...(p.visibility ?? {}) },
+  favorites: onePerKind(p.favorites ?? []), visibility: { favorites: "public", apps: "public", years: "public", ...(p.visibility ?? {}) },
 });
 
 /** Your own profile: the shelf with its controls showing, and a save bar that's always there. */
@@ -214,7 +218,7 @@ function OwnProfile({ p }: { p: Profile }) {
       headers: { "X-Wrapped-Token": appToken, "X-CSRF-Token": csrfToken(), "Content-Type": "application/octet-stream" },
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) setNote({ text: body.detail ?? "That picture didn't work.", error: true });
+    if (!res.ok) setNote({ text: detailText(body.detail, "That picture didn't work."), error: true });
     else { setAvatar(body.avatar); qc.invalidateQueries({ queryKey: ["profile"] }); }
   }
 
@@ -281,7 +285,7 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
           )}
 
           {showTop && p.favorites !== null && (
-            <ShelfRow label="Top shelf" binding={binding} control={edit && <VisPicker dark value={vis("favorites")} onChange={(v) => setVis("favorites", v)} label="Who sees your top shelf" />}>
+            <ShelfRow label="Top shelf" binding={binding} wrap control={edit && <VisPicker dark value={vis("favorites")} onChange={(v) => setVis("favorites", v)} label="Who sees your top shelf" />}>
               {edit ? (
                 // your own shelf: one slot per kind you have something for
                 KINDS.filter((k) => sourcesFor(k, edit.all).length).map((k) => {
@@ -388,10 +392,17 @@ function Identity({ p, binding, total, edit }: { p: Profile; binding: ReturnType
           <span style={{ color: MUTED }}>@{p.username}</span>
           {total > 0 && <span className="px-2 py-0.5" style={{ background: binding.plank, color: binding.name === "Shelf" || binding.name === "Archive" ? INK : CREAM }}>{binding.name} · {num(Math.round(total))} hrs</span>}
           {edit ? (
-            <label className="shelf-focus cursor-pointer px-2 py-0.5" style={{ background: edit.d.account_private ? CREAM : TEAL, color: edit.d.account_private ? INK : CREAM }}>
-              <input type="checkbox" className="sr-only" checked={edit.d.account_private} onChange={(e) => edit.setD({ ...edit.d, account_private: e.target.checked })} />
-              {edit.d.account_private ? "Private account" : "Public account"}
-            </label>
+            <button type="button" role="switch" aria-checked={edit.d.account_private} aria-label="Private account"
+                    onClick={() => edit.setD({ ...edit.d, account_private: !edit.d.account_private })}
+                    className="shelf-focus flex items-center gap-2 uppercase">
+              <span style={{ color: edit.d.account_private ? MUTED : CREAM }}>Public</span>
+              <span aria-hidden className="relative h-[22px] w-[42px] rounded-full border-2 transition-colors"
+                    style={{ borderColor: CREAM, background: edit.d.account_private ? MUSTARD : TEAL }}>
+                <span className="absolute top-[2px] h-[14px] w-[14px] rounded-full transition-[left] duration-150"
+                      style={{ background: CREAM, left: edit.d.account_private ? 22 : 2 }} />
+              </span>
+              <span style={{ color: edit.d.account_private ? CREAM : MUTED }}>Private</span>
+            </button>
           ) : p.account_private && <span style={{ color: MUTED }}>· private account</span>}
         </div>
         {edit ? (
@@ -417,14 +428,14 @@ function Avatar({ p, size = 132 }: { p: Pick<Profile, "avatar" | "username" | "d
 }
 
 /** One shelf of the bookcase: things standing on a plank in the collection size's color, with a small label. */
-function ShelfRow({ label, binding, control, children }: { label: string; binding: ReturnType<typeof bindingOf>; control?: React.ReactNode; children: React.ReactNode }) {
+function ShelfRow({ label, binding, control, wrap = false, children }: { label: string; binding: ReturnType<typeof bindingOf>; control?: React.ReactNode; wrap?: boolean; children: React.ReactNode }) {
   return (
     <section className="mt-10">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="m-0 font-shelf-mono text-[12px] font-normal uppercase tracking-[0.08em]" style={{ color: MUTED }}>{label}</h2>
         {control}
       </div>
-      <div className="no-scrollbar flex min-h-[60px] items-end gap-2.5 overflow-x-auto px-1 sm:gap-3">{children}</div>
+      <div className={`flex min-h-[60px] items-end gap-2.5 px-1 sm:gap-3 ${wrap ? "flex-wrap" : "no-scrollbar overflow-x-auto"}`}>{children}</div>
       <div className="h-3" style={{ background: binding.plank, boxShadow: `inset 0 -4px 0 ${binding.edge}` }} />
     </section>
   );

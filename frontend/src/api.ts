@@ -8,6 +8,20 @@ export class ApiError extends Error {
   }
 }
 
+/** A server error as one readable line. FastAPI sends a string, or for a rejected form a list of
+ *  {loc, msg} (which would otherwise show as "[object Object]"). */
+export function detailText(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return detail.map((d) => {
+      const e = d as { loc?: (string | number)[]; msg?: string };
+      const where = (e.loc ?? []).filter((x) => x !== "body").join(" ");
+      return [where, e.msg].filter(Boolean).join(": ");
+    }).join("; ") || fallback;
+  }
+  return fallback;
+}
+
 /** The per-install token the server put in this page (it guards every /api call against other sites). */
 export const appToken: string = document.querySelector<HTMLMetaElement>('meta[name="wrapped-token"]')?.content ?? "";
 
@@ -16,7 +30,7 @@ export async function getJson<T>(path: string): Promise<T> {
   if (!res.ok) {
     let detail = res.statusText;
     try {
-      detail = (await res.json()).detail ?? detail;
+      detail = detailText((await res.json()).detail, detail);
     } catch {
       /* not JSON */
     }
@@ -198,7 +212,7 @@ export interface MonthPoint {
 async function readError(res: Response): Promise<ApiError> {
   let detail = res.statusText;
   try {
-    detail = (await res.json()).detail ?? detail;
+    detail = detailText((await res.json()).detail, detail);
   } catch {
     /* not JSON */
   }
@@ -234,14 +248,14 @@ export function uploadFile<T>(path: string, file: File, onProgress: (fraction: n
     x.setRequestHeader("Content-Type", "application/octet-stream");
     x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     x.onload = () => {
-      let body: { detail?: string } | undefined;
+      let body: { detail?: unknown } | undefined;
       try {
         body = JSON.parse(x.responseText);
       } catch {
         /* not JSON */
       }
       if (x.status >= 200 && x.status < 300) resolve(body as T);
-      else reject(new ApiError(x.status, body?.detail ?? (x.statusText || "Upload failed")));
+      else reject(new ApiError(x.status, detailText(body?.detail, x.statusText || "Upload failed")));
     };
     x.onerror = () => reject(new ApiError(0, "Upload failed: the server didn't answer"));
     x.send(file);
