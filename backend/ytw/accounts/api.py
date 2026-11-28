@@ -594,7 +594,7 @@ def router(acc: Accounts) -> APIRouter:
             acc.store.mark_verified(user.id)
             acc.store.link_identity("google", ident.sub, user.id, ident.email)
             acc.store.audit(user.id, "signup:google", short_ip(client_ip(request)))
-        resp = back("/account" if not owner else "/")
+        resp = back("/")                                       # straight to the shelf, like any login
         start_session(acc, request, resp, user, "google")      # a new session counts as a fresh sign-in
         return resp
 

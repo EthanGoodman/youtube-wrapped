@@ -329,17 +329,27 @@ export function AccountPage() {
           <p className="m-0 mt-1 text-[16px]">{u.email} {u.email_verified
             ? <span className="ml-2 px-2 py-0.5 font-shelf-mono text-[11px] uppercase" style={{ background: TEAL, color: PAPER }}>Confirmed</span>
             : <ResendVerify email={u.email} />}</p>
+          {u.google && <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>Signed in with Google</p>}
           <div className="mt-5 flex flex-wrap gap-2">
             <Btn onClick={async () => { await sendJson("POST", "/api/account/logout"); await refresh(); navigate("/"); }}>Log out</Btn>
           </div>
         </Paper>
-        <PasswordCard u={u} onDone={refresh} />
-        <TwoFactorCard u={u} onDone={refresh} />
-        <GoogleCard u={u} available={!!me.data?.google_available} onDone={refresh} />
-        <DevicesCard onDone={async () => { await refresh(); navigate("/login"); }} />
-        <ActivityCard />
-        <DeleteCard u={u} onDone={async () => { await refresh(); navigate("/"); }} />
+        {/* password + two-factor only for people who log in with a password: that's what they protect */}
+        {u.has_password && <PasswordCard u={u} onDone={refresh} />}
+        {u.has_password && <TwoFactorCard u={u} onDone={refresh} />}
       </div>
+      <details className="group mt-8">
+        <summary className="shelf-focus cursor-pointer list-none font-shelf-mono text-[13px] uppercase tracking-[0.04em] text-[#A39B8D] hover:text-[#EDE7DC]">
+          <span aria-hidden className="mr-2 inline-block transition-transform group-open:rotate-90">›</span>More options
+        </summary>
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+          {!u.has_password && <PasswordCard u={u} onDone={refresh} />}
+          <GoogleCard u={u} available={!!me.data?.google_available} onDone={refresh} />
+          <DevicesCard onDone={async () => { await refresh(); navigate("/login"); }} />
+          <ActivityCard />
+          <DeleteCard u={u} onDone={async () => { await refresh(); navigate("/"); }} />
+        </div>
+      </details>
     </Frame>
   );
 }
