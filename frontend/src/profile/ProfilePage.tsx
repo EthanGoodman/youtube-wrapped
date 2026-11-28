@@ -320,17 +320,17 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
       <div className="mx-auto max-w-[1344px] px-4 pb-16 pt-10 sm:px-6 lg:px-12">
         <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
           {p.apps !== null && apps.length > 0 && (
-            <LibraryCard title="Borrowing record" stripe={TEAL}
-                         control={edit && <VisPicker value={vis("apps")} onChange={(v) => setVis("apps", v)} label="Who sees your apps" />}>
-              <AppsRecord apps={apps} edit={edit} vis={vis} setVis={setVis} />
-            </LibraryCard>
-          )}
-          <div className="flex flex-col gap-6">
-            {p.apps !== null && apps.length > 0 && (
+            <div className="flex flex-col gap-6">
               <LibraryCard title="Collection size" stripe={binding.plank}>
                 <BindingCard binding={binding} total={total} />
               </LibraryCard>
-            )}
+              <LibraryCard title="Collection sharing" stripe={TEAL}
+                           control={edit && <VisPicker value={vis("apps")} onChange={(v) => setVis("apps", v)} label="Who sees your apps" />}>
+                <AppsRecord apps={apps} edit={edit} vis={vis} setVis={setVis} />
+              </LibraryCard>
+            </div>
+          )}
+          <div className="flex flex-col gap-6">
             {trophies.length > 0 && p.apps !== null && (
               <LibraryCard title="Trophy log" stripe={MUSTARD}>
                 <ul className="m-0 list-none p-0">
