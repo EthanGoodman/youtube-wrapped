@@ -23,7 +23,7 @@ export const SHELF_GROUP: Record<string, string> = {
 export const GROUPS = ["Watch", "Listen", "Play", "Social"] as const;
 
 /** Apps whose official route is a data request the shelf can't read yet: their cards show only that request. */
-export const REQUEST_ONLY = new Set(["playstation"]);
+export const REQUEST_ONLY = new Set<string>([]);   // none right now: every app has a way in
 
 export const GUIDES: Record<string, Guide> = {
   youtube: {
@@ -81,16 +81,6 @@ export const GUIDES: Record<string, Guide> = {
       "In TikTok: Settings and privacy → Account → Download your data.",
       "Choose JSON and All data, then Request data.",
       "Download it from the Download data tab.",
-    ],
-  },
-  // official requests whose files the shelf can't read yet (see REQUEST_ONLY)
-  playstation: {
-    link: { href: "https://www.playstation.com/en-us/support/account/data-request/", label: "How Sony's data request works" },
-    steps: [
-      "Sign in to Account Management on playstation.com.",
-      "Open Privacy Settings → Data Access Requests → Request Data, and press OK.",
-      "Sony emails you to confirm, then again when it's ready.",
-      "Open the second email's link and sign in. An Excel file downloads.",
     ],
   },
   steam: {
