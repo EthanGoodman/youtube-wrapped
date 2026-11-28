@@ -35,24 +35,27 @@ CREATE TABLE IF NOT EXISTS profiles (
     avatar         TEXT,                     -- file name in media/avatars
     account_private INTEGER NOT NULL DEFAULT 0,
     banner_apps    TEXT NOT NULL DEFAULT '[]',   -- up to 3 platform ids
-    favorites      TEXT NOT NULL DEFAULT '{}',   -- {kind: {title, subtitle, image, platform}}
+    favorites      TEXT NOT NULL DEFAULT '[]',   -- the top shelf: [{title, subtitle, image, platform, kind}], up to 8
     apps           TEXT NOT NULL DEFAULT '[]',   -- the owner's app numbers, as last saved from their shelf
+    years          TEXT NOT NULL DEFAULT '[]',   -- [{year, hours, by_app: {id: hours}}], as last saved
     visibility     TEXT NOT NULL DEFAULT '{}',   -- {"favorites": "public", "apps": "friends", "app:netflix": "private"}
     updated_at     REAL NOT NULL
 );
 """
-SECTIONS = ("favorites", "apps")
-FAVORITE_KINDS = ("game", "song", "show", "album")
+SECTIONS = ("favorites", "apps", "years")
+FAVORITE_KINDS = ("game", "song", "show", "album", "artist", "channel", "movie")
+TOP_SHELF_MAX = 8
 AVATAR_MAX_BYTES = 6 * 1024 * 1024
 AVATAR_SIZE = 400
 AVATAR_NAME = re.compile(r"^[A-Za-z0-9_-]{30,60}\.webp$")
 MAX_HOURS = 24 * 366 * 60                 # sixty years of nonstop viewing: anything above is nonsense
-DEFAULT_VIS = {"favorites": Visibility.PUBLIC.value, "apps": Visibility.PUBLIC.value}
+DEFAULT_VIS = {"favorites": Visibility.PUBLIC.value, "apps": Visibility.PUBLIC.value, "years": Visibility.PUBLIC.value}
 
 Vis = Literal["public", "friends", "private"]
 
 
 class Favorite(BaseModel):
+    kind: str | None = Field(default=None, max_length=20)
     title: str = Field(min_length=1, max_length=120)
     subtitle: str | None = Field(default=None, max_length=120)
     image: str | None = Field(default=None, max_length=500)
@@ -67,17 +70,24 @@ class AppNumbers(BaseModel):
     since: str | None = Field(default=None, max_length=10, pattern=r"^\d{4}-\d{2}(-\d{2})?$")
 
 
+class YearNumbers(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    hours: float = Field(ge=0, le=24 * 366 * 3)
+    by_app: dict[str, float] = Field(default_factory=dict, max_length=40)
+
+
 class ProfileBody(BaseModel):
     display_name: str | None = Field(default=None, max_length=50)
     bio: str | None = Field(default=None, max_length=280)
     account_private: bool = False
     banner_apps: list[str] = Field(default_factory=list, max_length=3)
-    favorites: dict[str, Favorite | None] = Field(default_factory=dict)
+    favorites: list[Favorite] = Field(default_factory=list, max_length=TOP_SHELF_MAX)
     visibility: dict[str, Vis] = Field(default_factory=dict)
 
 
 class AppsBody(BaseModel):
     apps: list[AppNumbers] = Field(max_length=40)
+    years: list[YearNumbers] = Field(default_factory=list, max_length=100)
 
 
 def _clean_text(s: str | None) -> str | None:
@@ -98,15 +108,20 @@ class Profiles:
         self.media = media_dir
         with acc.store.lock:
             acc.store.conn.executescript(SCHEMA)
+            cols = {c[1] for c in acc.store.conn.execute("PRAGMA table_info(profiles)")}
+            if "years" not in cols:                       # profiles saved before the year shelf
+                acc.store.conn.execute("ALTER TABLE profiles ADD COLUMN years TEXT NOT NULL DEFAULT '[]'")
 
     def row(self, user_id: str) -> dict:
         r = self.acc.store._one("SELECT * FROM profiles WHERE user_id = ?", (user_id,))
         if r is None:
             return {"user_id": user_id, "display_name": None, "bio": None, "avatar": None, "account_private": 0,
-                    "banner_apps": [], "favorites": {}, "apps": [], "visibility": dict(DEFAULT_VIS)}
+                    "banner_apps": [], "favorites": [], "apps": [], "years": [], "visibility": dict(DEFAULT_VIS)}
         d = dict(r)
-        for k in ("banner_apps", "favorites", "apps", "visibility"):
+        for k in ("banner_apps", "favorites", "apps", "years", "visibility"):
             d[k] = json.loads(d[k])
+        if isinstance(d["favorites"], dict):            # saved before the top shelf: {kind: item}
+            d["favorites"] = [{**v, "kind": k} for k, v in d["favorites"].items() if v]
         d["visibility"] = {**DEFAULT_VIS, **d["visibility"]}
         return d
 
@@ -115,10 +130,11 @@ class Profiles:
         cur.update(fields)
         with self.acc.store.lock:
             self.acc.store.conn.execute(
-                "INSERT OR REPLACE INTO profiles VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO profiles (user_id, display_name, bio, avatar, account_private, banner_apps, "
+                "favorites, apps, years, visibility, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (user_id, cur["display_name"], cur["bio"], cur["avatar"], int(bool(cur["account_private"])),
                  json.dumps(cur["banner_apps"]), json.dumps(cur["favorites"]), json.dumps(cur["apps"]),
-                 json.dumps(cur["visibility"]), time.time()))
+                 json.dumps(cur["years"]), json.dumps(cur["visibility"]), time.time()))
 
     # -- what a viewer sees ------------------------------------------------------------------
     def view(self, owner, viewer_id: str | None) -> dict:
@@ -136,8 +152,13 @@ class Profiles:
             "avatar": f"/media/avatars/{p['avatar']}" if p["avatar"] else None,
             "account_private": bool(p["account_private"]), "is_owner": rel.is_owner,
             "banner": [by_id[a] for a in p["banner_apps"] if a in by_id],
-            "favorites": ({k: v for k, v in p["favorites"].items() if v} if can_view(vis.get("favorites", "public"), rel) else None),
+            "favorites": p["favorites"] if can_view(vis.get("favorites", "public"), rel) else None,
             "apps": apps if can_view(vis.get("apps", "public"), rel) else None,
+            # a year's split by app leaves out the apps this viewer may not see
+            "years": ([{"year": y["year"],
+                        "hours": round(sum(h for a, h in y.get("by_app", {}).items() if _known(a) and app_visible(a)), 1),
+                        "by_app": {a: h for a, h in y.get("by_app", {}).items() if _known(a) and app_visible(a)}}
+                       for y in p["years"]] if can_view(vis.get("years", "public"), rel) else None),
         }
         if rel.is_owner:
             out["visibility"] = vis
@@ -215,12 +236,10 @@ def router(acc: Accounts, prof: Profiles) -> APIRouter:
     @r.put("/api/profile")
     def save_profile(body: ProfileBody, request: Request, sess=Depends(owner_session)):
         s, u = sess
-        favorites = {}
-        for kind, fav in body.favorites.items():
-            if kind not in FAVORITE_KINDS:
-                raise HTTPException(422, f"Unknown favorite: {kind}")
-            if fav is None:
-                continue
+        favorites = []
+        for fav in body.favorites:
+            if fav.kind is not None and fav.kind not in FAVORITE_KINDS:
+                raise HTTPException(422, f"Unknown favorite: {fav.kind}")
             if not _known(fav.platform):
                 raise HTTPException(422, "Unknown app on a favorite.")
             if fav.image:
@@ -228,8 +247,8 @@ def router(acc: Accounts, prof: Profiles) -> APIRouter:
                     images.check_url(fav.image)
                 except images.NotAllowed:
                     raise HTTPException(422, "Favorite pictures must come from the app's own image server.") from None
-            favorites[kind] = {"title": _clean_text(fav.title), "subtitle": _clean_text(fav.subtitle),
-                               "image": fav.image, "platform": fav.platform}
+            favorites.append({"kind": fav.kind, "title": _clean_text(fav.title), "subtitle": _clean_text(fav.subtitle),
+                              "image": fav.image, "platform": fav.platform})
         for key in body.visibility:
             if key not in SECTIONS and not (key.startswith("app:") and _known(key[4:])):
                 raise HTTPException(422, f"Unknown setting: {key}")
@@ -251,8 +270,13 @@ def router(acc: Accounts, prof: Profiles) -> APIRouter:
                 raise HTTPException(422, f"Unknown app: {a.id}")
             apps.append({"id": a.id, "hours": round(a.hours, 1) if a.hours is not None else None, "count": a.count,
                          "unit": _clean_text(a.unit), "since": a.since})
-        prof.save(u.id, apps=apps)
-        return {"apps": len(apps)}
+        years = []
+        for y in body.years:
+            if any(not _known(a) or h < 0 or h > 24 * 366 for a, h in y.by_app.items()):
+                raise HTTPException(422, "Odd numbers for a year.")
+            years.append({"year": y.year, "hours": round(y.hours, 1), "by_app": {a: round(h, 1) for a, h in y.by_app.items()}})
+        prof.save(u.id, apps=apps, years=sorted(years, key=lambda y: y["year"]))
+        return {"apps": len(apps), "years": len(years)}
 
     @r.post("/api/profile/avatar")
     async def upload_avatar(request: Request):

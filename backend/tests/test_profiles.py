@@ -34,7 +34,7 @@ def stranger(env):
 
 def save(env, **body):
     base = {"display_name": "Ada L.", "bio": "Watching too much.", "banner_apps": ["netflix", "steam", "spotify"],
-            "favorites": {"show": {"title": "Severance", "subtitle": "Season 2", "image": POSTER, "platform": "netflix"}},
+            "favorites": [{"kind": "show", "title": "Severance", "subtitle": "Season 2", "image": POSTER, "platform": "netflix"}],
             "visibility": {}}
     return env.put("/api/profile", json={**base, **body}, headers=csrf(env))
 
@@ -43,7 +43,9 @@ def publish_apps(env):
     apps = [{"id": "netflix", "hours": 1962.4, "count": 2734, "unit": "titles", "since": "2016-12"},
             {"id": "steam", "hours": 1161, "count": 37, "unit": "games", "since": "2016-12"},
             {"id": "spotify", "hours": 5651, "count": 102800, "unit": "tracks"}]
-    return env.put("/api/profile/apps", json={"apps": apps}, headers=csrf(env))
+    years = [{"year": 2025, "hours": 900, "by_app": {"netflix": 300, "steam": 200, "spotify": 400}},
+             {"year": 2026, "hours": 500, "by_app": {"netflix": 100, "steam": 150, "spotify": 250}}]
+    return env.put("/api/profile/apps", json={"apps": apps, "years": years}, headers=csrf(env))
 
 
 def png(w=50, h=40, color=(200, 30, 30)) -> bytes:
@@ -58,7 +60,7 @@ def png(w=50, h=40, color=(200, 30, 30)) -> bytes:
 def test_everyone_sees_public_sections(env):
     assert save(env).status_code == 200 and publish_apps(env).status_code == 200
     p = stranger(env).get("/api/profiles/ada").json()
-    assert p["display_name"] == "Ada L." and p["favorites"]["show"]["title"] == "Severance"
+    assert p["display_name"] == "Ada L." and p["favorites"][0]["title"] == "Severance"
     assert [a["id"] for a in p["banner"]] == ["netflix", "steam", "spotify"]
     assert {a["id"]: a["hours"] for a in p["apps"]}["netflix"] == 1962.4
     assert not p["is_owner"] and "visibility" not in p                 # settings are the owner's business
@@ -71,7 +73,7 @@ def test_private_and_friends_sections_are_left_out_for_others(env):
     assert other["favorites"] is None and other["apps"] is None and other["banner"] == []
     assert "Severance" not in str(other) and "1962" not in str(other)  # not sent at all, not just hidden
     mine = env.get("/api/profiles/ada").json()
-    assert mine["is_owner"] and mine["favorites"]["show"]["title"] == "Severance" and mine["apps"]
+    assert mine["is_owner"] and mine["favorites"][0]["title"] == "Severance" and mine["apps"]
 
 
 def test_one_app_can_be_hidden(env):
@@ -114,10 +116,11 @@ def test_profiles_are_found_by_username_only(env):
 # ------------------------------------------------------------------ what the owner may save
 
 @pytest.mark.parametrize("body", [
-    {"favorites": {"show": {"title": "X", "image": "https://evil.example/pixel.gif", "platform": "netflix"}}},
-    {"favorites": {"show": {"title": "X", "image": "javascript:alert(1)", "platform": "netflix"}}},
-    {"favorites": {"show": {"title": "X", "platform": "myspace"}}},
-    {"favorites": {"movie": {"title": "X", "platform": "netflix"}}},
+    {"favorites": [{"title": "X", "image": "https://evil.example/pixel.gif", "platform": "netflix"}]},
+    {"favorites": [{"title": "X", "image": "javascript:alert(1)", "platform": "netflix"}]},
+    {"favorites": [{"title": "X", "platform": "myspace"}]},
+    {"favorites": [{"kind": "spaceship", "title": "X", "platform": "netflix"}]},
+    {"favorites": [{"title": f"X{i}", "platform": "netflix"} for i in range(9)]},
     {"banner_apps": ["netflix", "steam", "spotify", "youtube"]},
     {"banner_apps": ["netflix", "netflix"]},
     {"banner_apps": ["myspace"]},
@@ -214,3 +217,52 @@ def test_replacing_or_deleting_removes_the_old_picture(env):
     assert env.post("/api/account/delete", json={"password": PW}, headers=csrf(env)).status_code == 200
     assert not any((env.media / "avatars").iterdir())
     assert stranger(env).get("/api/profiles/ada").status_code == 404
+
+
+
+# ------------------------------------------------------------------ the top shelf and the year shelf
+
+def test_top_shelf_holds_up_to_eight_from_any_app(env):
+    favs = [{"kind": k, "title": f"{k} {i}", "platform": pid} for i, (k, pid) in
+            enumerate([("show", "netflix"), ("game", "steam"), ("song", "spotify"), ("album", "spotify"),
+                       ("show", "crunchyroll"), ("game", "playstation"), ("channel", "youtube"), ("movie", "prime_video")])]
+    assert save(env, favorites=favs).status_code == 200
+    got = stranger(env).get("/api/profiles/ada").json()["favorites"]
+    assert [f["title"] for f in got] == [f["title"] for f in favs]          # in the order the owner set
+
+
+def test_years_follow_their_own_setting(env):
+    publish_apps(env)
+    save(env)
+    assert [y["year"] for y in stranger(env).get("/api/profiles/ada").json()["years"]] == [2025, 2026]
+    save(env, visibility={"years": "private"})
+    assert stranger(env).get("/api/profiles/ada").json()["years"] is None
+    assert env.get("/api/profiles/ada").json()["years"]
+
+
+def test_a_hidden_app_leaves_every_year_total(env):
+    """Hiding Steam must also take its hours out of each year, or the total would give them away."""
+    publish_apps(env)
+    save(env, visibility={"app:steam": "private"})
+    y2025 = stranger(env).get("/api/profiles/ada").json()["years"][0]
+    assert y2025["hours"] == 700 and "steam" not in y2025["by_app"]
+    assert env.get("/api/profiles/ada").json()["years"][0]["hours"] == 900
+
+
+def test_year_numbers_are_checked(env):
+    h = csrf(env)
+    bad = [{"year": 1999, "hours": 1}, {"year": 2025, "hours": -1}, {"year": 2025, "hours": 1, "by_app": {"myspace": 1}},
+           {"year": 2025, "hours": 1, "by_app": {"netflix": 99999}}]
+    for y in bad:
+        assert env.put("/api/profile/apps", json={"apps": [], "years": [y]}, headers=h).status_code == 422, y
+
+
+def test_favorites_saved_before_the_top_shelf_still_show(env):
+    """Profiles saved as {kind: item} read back as a list, oldest data first-class."""
+    import json as _json
+    uid = env.acc.store.user_by_login("ada").id
+    env.app.state.profiles.save(uid)                                       # make the row
+    env.acc.store.conn.execute("UPDATE profiles SET favorites = ? WHERE user_id = ?",
+                               (_json.dumps({"show": {"title": "Old Show", "subtitle": None, "image": None, "platform": "netflix"}}), uid))
+    favs = stranger(env).get("/api/profiles/ada").json()["favorites"]
+    assert favs == [{"title": "Old Show", "subtitle": None, "image": None, "platform": "netflix", "kind": "show"}]

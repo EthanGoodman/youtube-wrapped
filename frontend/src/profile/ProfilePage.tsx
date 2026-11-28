@@ -1,8 +1,11 @@
-/* A person's profile at /@username: a banner of three apps drawn as book spines, picture, name, bio,
-   favorites and their apps' numbers. The server decides what each viewer may see; this page only shows
-   what it's sent. Your own profile is the editor: change things where they are, with a save bar that's
-   always at the bottom, so there's never an "empty profile", only bright spots to fill in. */
-import { useEffect, useRef, useState } from "react";
+/* A person's profile at /@username, drawn as their bookcase:
+   - the top shelf: three app books plus up to eight favorites standing face-out with their real covers
+   - the year shelf: one spine per year, as thick as that year's hours
+   - the trophy shelf: medals counted from exact lifetime totals (nothing estimated, nothing invented)
+   The bookcase's binding (paper, cloth, leather, gilt) follows lifetime hours. Below it, cream library cards.
+   The server decides what each viewer may see; the page only shows what it's sent. Your own profile is the
+   editor: change things where they are and save from the bar at the bottom. */
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, PlatformSummary, TopResponse, appToken, csrfToken, getJson, sendJson, usePlatforms } from "../api";
 import { compact, num } from "../format";
@@ -11,50 +14,95 @@ import { shelfColors } from "../themes";
 import { useMe } from "../account/AccountPages";
 
 const INK = "#1A1714";
+const NIGHT = "#141312";
+const CREAM = "#EDE7DC";
 const PAPER = "#F4EEE3";
 const CARD = "#FBF6EC";
 const SOFT = "#5C5348";
+const MUTED = "#A39B8D";
 const MUSTARD = "#E2A93B";
 const RED = "#B8322A";
 const TEAL = "#2E6B63";
 
 type Vis = "public" | "friends" | "private";
-type Kind = "game" | "song" | "show" | "album";
-interface Favorite { title: string; subtitle: string | null; image: string | null; platform: string }
+type Kind = "show" | "movie" | "game" | "song" | "album" | "artist" | "channel";
+interface Favorite { kind?: Kind | null; title: string; subtitle: string | null; image: string | null; platform: string }
 interface ProfileApp { id: string; name: string; family: string; hours: number | null; count: number | null; unit: string | null; since: string | null }
+interface YearRow { year: number; hours: number; by_app: Record<string, number> }
 interface Profile {
   username: string; display_name: string | null; bio: string | null; avatar: string | null; account_private: boolean;
-  is_owner: boolean; banner: ProfileApp[]; favorites: Partial<Record<Kind, Favorite>> | null; apps: ProfileApp[] | null;
+  is_owner: boolean; banner: ProfileApp[]; favorites: Favorite[] | null; apps: ProfileApp[] | null; years: YearRow[] | null;
   visibility?: Record<string, Vis>; banner_apps?: string[];
 }
 
-const KINDS: { kind: Kind; label: string; platforms: string[]; path: string }[] = [
-  { kind: "game", label: "Game", platforms: ["steam", "playstation", "epic"], path: "top/channels" },
-  { kind: "song", label: "Song", platforms: ["spotify"], path: "top/videos" },
-  { kind: "show", label: "Show", platforms: ["netflix", "crunchyroll", "prime_video"], path: "top/channels" },
-  { kind: "album", label: "Album", platforms: ["spotify"], path: "top/albums" },
+/** Where favorites come from: each kind, the apps that have them, and which top list to read. */
+const SOURCES: { kind: Kind; label: string; platforms: string[]; path: string }[] = [
+  { kind: "show", label: "Shows", platforms: ["netflix", "crunchyroll", "prime_video"], path: "top/channels" },
+  { kind: "movie", label: "Movies", platforms: ["netflix", "prime_video"], path: "top/movies" },
+  { kind: "game", label: "Games", platforms: ["steam", "playstation", "epic"], path: "top/channels" },
+  { kind: "album", label: "Albums", platforms: ["spotify"], path: "top/albums" },
+  { kind: "song", label: "Songs", platforms: ["spotify"], path: "top/videos" },
+  { kind: "artist", label: "Artists", platforms: ["spotify"], path: "top/channels" },
+  { kind: "channel", label: "Channels", platforms: ["youtube"], path: "top/channels" },
 ];
-/** Each favorite has its own color, so the row reads as four different things at a glance. */
-const KIND_COLOR: Record<Kind, { bg: string; fg: string }> = {
-  game: { bg: MUSTARD, fg: INK }, song: { bg: TEAL, fg: PAPER }, show: { bg: RED, fg: "#fff" }, album: { bg: INK, fg: PAPER },
-};
 const VIS_LABEL: Record<Vis, string> = { public: "Everyone", friends: "Friends", private: "Only me" };
+const TOP_SHELF_MAX = 8;
+
+/** The bookcase's binding, from lifetime hours: exact thresholds, so it only ever says what's true. */
+const BINDINGS = [
+  { name: "Paper", from: 0, plank: "#CFC3AE", edge: "#A89C86" },
+  { name: "Cloth", from: 100, plank: "#8C2F2B", edge: "#5E1C19" },
+  { name: "Leather", from: 1000, plank: "#6B3F22", edge: "#3E2312" },
+  { name: "Gilt", from: 10000, plank: "#C9A227", edge: "#8E6F12" },
+];
+const bindingOf = (hours: number) => {
+  const i = BINDINGS.reduce((acc, b, j) => (hours >= b.from ? j : acc), 0);
+  return { ...BINDINGS[i], next: BINDINGS[i + 1] ?? null };
+};
 
 function useProfile(username: string) {
   return useQuery<Profile, ApiError>({ queryKey: ["profile", username], queryFn: () => getJson(`/api/profiles/${encodeURIComponent(username)}`), retry: false });
 }
 
 const hoursText = (a: ProfileApp) => (a.hours != null ? `${num(Math.round(a.hours))} hrs` : a.count != null ? `${compact(a.count)} ${a.unit ?? ""}`.trim() : "");
+const short = (n: number) => (n >= 10000 ? `${Math.floor(n / 1000)}K` : n >= 1000 ? `${(Math.floor(n / 100) / 10).toString().replace(/\.0$/, "")}K` : `${n}`);
 
-interface Draft {
-  display_name: string; bio: string; account_private: boolean; banner_apps: string[];
-  favorites: Partial<Record<Kind, Favorite | null>>; visibility: Record<string, Vis>;
+// ------------------------------------------------------------------ trophies (from exact totals)
+
+interface Trophy { id: string; big: string; label: string; detail: string; bg: string; fg: string }
+const APP_TIERS = [10, 100, 500, 1000, 2500, 5000, 10000];
+const LIFE_TIERS = [100, 1000, 5000, 10000, 25000];
+
+function trophiesFor(apps: ProfileApp[], years: YearRow[] | null): Trophy[] {
+  const out: Trophy[] = [];
+  const colors = shelfColors(apps.map((a) => a.id));
+  const hoursApps = apps.filter((a) => a.hours != null);
+  const total = hoursApps.reduce((s, a) => s + (a.hours ?? 0), 0);
+  const life = LIFE_TIERS.filter((t) => total >= t).pop();
+  if (life) out.push({ id: "life", big: short(life), label: "Lifetime", detail: `${num(life)}+ hours across every app`, bg: MUSTARD, fg: INK });
+  for (const a of [...hoursApps].sort((x, y) => (y.hours ?? 0) - (x.hours ?? 0))) {
+    const t = APP_TIERS.filter((x) => (a.hours ?? 0) >= x).pop();
+    if (t) out.push({ id: `app-${a.id}`, big: short(t), label: a.name, detail: `${num(t)}+ hours of ${a.name}`, bg: colors[a.id].bg, fg: colors[a.id].fg });
+  }
+  for (const a of apps.filter((x) => x.hours == null && x.count != null)) {
+    const t = [100, 1000, 5000, 10000].filter((x) => (a.count ?? 0) >= x).pop();
+    if (t) out.push({ id: `count-${a.id}`, big: short(t), label: a.name, detail: `${num(t)}+ ${a.unit ?? "on " + a.name}`, bg: colors[a.id].bg, fg: colors[a.id].fg });
+  }
+  const families = new Set(apps.map((a) => a.family));
+  if (["video", "music", "games", "social"].every((f) => families.has(f))) {
+    out.push({ id: "every", big: "ALL", label: "Every shelf", detail: "Watching, listening, playing and posting, all on one shelf", bg: TEAL, fg: PAPER });
+  }
+  const collector = [8, 5, 3].find((n) => apps.length >= n);
+  if (collector) out.push({ id: "collector", big: `${collector}+`, label: "Collector", detail: `${collector} or more apps on the shelf`, bg: INK, fg: CREAM });
+  if (years && years.length) {
+    const span = years[years.length - 1].year - years[0].year + 1;
+    const decade = [20, 10, 5].find((n) => span >= n);
+    if (decade) out.push({ id: "span", big: `${decade}Y`, label: "Long haul", detail: `History going back ${span} years (${years[0].year}–${years[years.length - 1].year})`, bg: RED, fg: "#fff" });
+  }
+  return out;
 }
 
-const draftOf = (p: Profile): Draft => ({
-  display_name: p.display_name ?? "", bio: p.bio ?? "", account_private: p.account_private, banner_apps: p.banner_apps ?? [],
-  favorites: { ...(p.favorites ?? {}) }, visibility: { favorites: "public", apps: "public", ...(p.visibility ?? {}) },
-});
+// ------------------------------------------------------------------ the page
 
 export function ProfilePage({ username }: { username: string }) {
   const q = useProfile(username.toLowerCase());
@@ -64,66 +112,49 @@ export function ProfilePage({ username }: { username: string }) {
   }, [p]);
   return (
     <div className="min-h-screen font-shelf-sans" style={{ background: PAPER, color: INK }}>
-      <TopStrip />
       {q.error ? (
-        <div className="mx-auto max-w-[1200px] px-4 py-16 sm:px-12">
-          <h1 className="m-0 font-shelf-display text-[64px] font-normal uppercase leading-none">No one here</h1>
-          <p className="mt-3 text-[18px]">There's no profile called @{username}.</p>
-        </div>
-      ) : !p ? <div className="h-[60vh]" /> : p.is_owner ? <OwnProfile key={p.username} p={p} /> : <VisitorProfile p={p} />}
+        <>
+          <TopStrip />
+          <div className="mx-auto max-w-[1200px] px-4 py-16 sm:px-12">
+            <h1 className="m-0 font-shelf-display text-[64px] font-normal uppercase leading-none">No one here</h1>
+            <p className="mt-3 text-[18px]">There's no profile called @{username}.</p>
+          </div>
+        </>
+      ) : !p ? <><TopStrip /><div className="h-[60vh]" style={{ background: NIGHT }} /></> : p.is_owner ? <OwnProfile key={p.username} p={p} /> : <Shelf p={p} />}
     </div>
   );
 }
 
-/** What a visitor sees: only what the server sent, nothing to fill in. */
-function VisitorProfile({ p }: { p: Profile }) {
-  const hidden = p.favorites === null && p.apps === null;
-  const favs = KINDS.filter((k) => p.favorites?.[k.kind]);
-  return (
-    <>
-      <Banner apps={p.banner} />
-      <div className="mx-auto max-w-[1344px] px-4 pb-16 sm:px-6 lg:px-12">
-        <div className="-mt-16 sm:-mt-20"><Avatar p={p} /></div>
-        <h1 className="m-0 mt-4 break-words font-shelf-display font-normal uppercase leading-[0.95]" style={{ fontSize: "clamp(44px, 6vw, 80px)" }}>
-          {p.display_name || p.username}
-        </h1>
-        <p className="m-0 mt-1 font-shelf-mono text-[14px]" style={{ color: SOFT }}>@{p.username}{p.account_private ? " · private account" : ""}</p>
-        {p.bio && <p className="m-0 mt-4 max-w-2xl whitespace-pre-line text-[18px] leading-snug">{p.bio}</p>}
-        {hidden && (
-          <p className="mt-10 inline-block border-2 px-5 py-4 text-[17px]" style={{ borderColor: INK, background: MUSTARD }}>
-            {p.account_private ? "This account is private." : "Nothing here is shared with you yet."}
-          </p>
-        )}
-        {favs.length > 0 && (
-          <Block title="Favorites" color={RED}>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {favs.map((k) => <FavoriteCard key={k.kind} k={k} f={p.favorites![k.kind]!} />)}
-            </div>
-          </Block>
-        )}
-        {p.apps && p.apps.length > 0 && <Block title="On the shelf" color={TEAL}><AppsGrid apps={p.apps} /></Block>}
-      </div>
-    </>
-  );
+/** Your shelf's numbers, as the profile shows them. */
+function shelfApps(list: PlatformSummary[]) {
+  return list.filter((x) => x.has_data && x.shelf !== false).map((x) => ({
+    id: x.id,
+    hours: x.family === "social" ? null : Math.round(((x.est_s ?? 0) / 3600) * 10) / 10,
+    count: x.headline?.value ?? x.items ?? null,
+    unit: x.headline?.unit ?? x.vocab.items,
+    since: x.first_date ? x.first_date.slice(0, 7) : null,
+  }));
 }
 
-/** Your own profile is the editor: change things where they are, then save from the bar at the bottom. */
+interface Draft { display_name: string; bio: string; account_private: boolean; banner_apps: string[]; favorites: Favorite[]; visibility: Record<string, Vis> }
+const draftOf = (p: Profile): Draft => ({
+  display_name: p.display_name ?? "", bio: p.bio ?? "", account_private: p.account_private, banner_apps: p.banner_apps ?? [],
+  favorites: [...(p.favorites ?? [])], visibility: { favorites: "public", apps: "public", years: "public", ...(p.visibility ?? {}) },
+});
+
+/** Your own profile: the shelf with its controls showing, and a save bar that's always there. */
 function OwnProfile({ p }: { p: Profile }) {
   const qc = useQueryClient();
   const platforms = usePlatforms().data ?? [];
+  const yearsQ = useQuery<{ year: number; est_s: number; by_platform: Record<string, number> }[]>({ queryKey: ["hub-years"], queryFn: () => getJson("/api/hub/years") });
   const mine = platforms.filter((x) => x.has_data && x.shelf !== false);
   const [d, setD] = useState<Draft>(() => draftOf(p));
   const [saved, setSaved] = useState<Draft>(() => draftOf(p));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const [avatar, setAvatar] = useState(p.avatar);
-  const [bannerOpen, setBannerOpen] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const dirty = JSON.stringify(d) !== JSON.stringify(saved);
-  const vis = (key: string): Vis => d.visibility[key] ?? "public";
-  const setVis = (key: string, v: Vis) => setD({ ...d, visibility: { ...d.visibility, [key]: v } });
 
-  // closing the tab with unsaved changes asks first
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -131,11 +162,21 @@ function OwnProfile({ p }: { p: Profile }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
+  const shelf = shelfApps(platforms);
+  const apps: ProfileApp[] = mine.map((m) => {
+    const a = shelf.find((x) => x.id === m.id)!;
+    return { id: m.id, name: m.name, family: m.family ?? "", hours: a.hours, count: a.count, unit: a.unit, since: a.since };
+  });
+  const years: YearRow[] = (yearsQ.data ?? []).map((y) => ({
+    year: y.year, hours: Math.round((y.est_s / 3600) * 10) / 10,
+    by_app: Object.fromEntries(Object.entries(y.by_platform).map(([k, v]) => [k, Math.round((v / 3600) * 10) / 10])),
+  }));
+
   async function save() {
     setBusy(true);
     setNote(null);
     try {
-      await sendJson("PUT", "/api/profile/apps", { apps: shelfApps(platforms) });
+      await sendJson("PUT", "/api/profile/apps", { apps: shelf, years });
       await sendJson("PUT", "/api/profile", { ...d, display_name: d.display_name.trim() || null, bio: d.bio.trim() || null });
       setSaved(d);
       setNote({ text: "Saved", error: false });
@@ -158,106 +199,24 @@ function OwnProfile({ p }: { p: Profile }) {
     else { setAvatar(body.avatar); qc.invalidateQueries({ queryKey: ["profile"] }); }
   }
 
-  const toggleBanner = (id: string) => setD((s) => ({
-    ...s, banner_apps: s.banner_apps.includes(id) ? s.banner_apps.filter((x) => x !== id) : s.banner_apps.length < 3 ? [...s.banner_apps, id] : s.banner_apps,
-  }));
-  // what you pick shows right away, with your shelf's numbers
-  const shelf = shelfApps(platforms);
-  const asApp = (m: PlatformSummary): ProfileApp => {
-    const a = shelf.find((x) => x.id === m.id);
-    return { id: m.id, name: m.name, family: m.family ?? "", hours: a?.hours ?? null, count: a?.count ?? null, unit: a?.unit ?? null, since: a?.since ?? null };
+  const view: Profile = {
+    ...p, avatar, display_name: d.display_name || null, bio: d.bio || null, account_private: d.account_private,
+    banner: d.banner_apps.map((id) => apps.find((a) => a.id === id)).filter((a): a is ProfileApp => !!a),
+    favorites: d.favorites, apps, years,
   };
-  const bannerApps = d.banner_apps.map((id) => mine.find((m) => m.id === id)).filter((m): m is PlatformSummary => !!m).map(asApp);
-
   return (
-    <div className="pb-28">
-      <div className="relative">
-        <Banner apps={bannerApps} />
-        <button type="button" onClick={() => setBannerOpen((o) => !o)} aria-expanded={bannerOpen}
-                className="shelf-focus absolute left-4 top-4 h-10 border-2 border-[#EDE7DC] bg-[#141312] px-3 font-shelf-mono text-[12px] uppercase text-[#EDE7DC] hover:bg-[#EDE7DC] hover:text-[#141312] sm:left-6 lg:left-[max(3rem,calc((100vw-1344px)/2+3rem))]">
-          {bannerOpen ? "Done" : d.banner_apps.length ? "Edit banner" : "+ Banner"}
-        </button>
-      </div>
-      {bannerOpen && (
-        <div className="bg-[#141312] pb-5 pt-1">
-          <div className="mx-auto flex max-w-[1344px] flex-wrap gap-2 px-4 sm:px-6 lg:px-12">
-            {mine.map((x) => {
-              const on = d.banner_apps.includes(x.id);
-              return (
-                <button key={x.id} type="button" onClick={() => toggleBanner(x.id)} aria-pressed={on}
-                        className="shelf-focus h-10 border-2 px-4 font-shelf-display text-[20px] uppercase leading-none"
-                        style={{ borderColor: "#EDE7DC", background: on ? MUSTARD : "transparent", color: on ? INK : "#EDE7DC", opacity: !on && d.banner_apps.length >= 3 ? 0.35 : 1 }}>
-                  {on ? `${d.banner_apps.indexOf(x.id) + 1} · ` : ""}{x.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="mx-auto max-w-[1344px] px-4 sm:px-6 lg:px-12">
-        <section className="flex items-end justify-between gap-4">
-          <button type="button" onClick={() => fileRef.current?.click()} aria-label={avatar ? "Change your picture" : "Add a picture"}
-                  className="shelf-focus group relative -mt-16 rounded-full sm:-mt-20">
-            <Avatar p={{ avatar, username: p.username, display_name: d.display_name }} />
-            <span className="absolute inset-0 flex items-center justify-center rounded-full bg-[#1A1714]/60 font-shelf-mono text-[12px] uppercase text-[#F4EEE3] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-              {avatar ? "Change" : "Add photo"}
-            </span>
-            <span aria-hidden className="absolute bottom-1 right-1 flex h-9 w-9 items-center justify-center rounded-full border-2 font-shelf-display text-[22px] leading-none" style={{ background: MUSTARD, borderColor: INK }}>+</span>
-          </button>
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden"
-                 onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />
-          <label className="shelf-focus flex cursor-pointer items-center gap-2 border-2 px-3 py-2 text-[14px] font-bold"
-                 style={{ borderColor: INK, background: d.account_private ? INK : TEAL, color: PAPER }}>
-            <input type="checkbox" className="sr-only" checked={d.account_private} onChange={(e) => setD({ ...d, account_private: e.target.checked })} />
-            {d.account_private ? "Private account" : "Public account"}
-          </label>
-        </section>
-
-        <input value={d.display_name} maxLength={50} placeholder={p.username} aria-label="Display name"
-               onChange={(e) => setD({ ...d, display_name: e.target.value })}
-               className="shelf-focus mt-4 w-full border-b-2 border-dashed border-transparent bg-transparent font-shelf-display uppercase leading-[0.95] outline-none placeholder:text-[#B9AE9C] hover:border-[#B9AE9C] focus:border-[#1A1714]"
-               style={{ fontSize: "clamp(44px, 6vw, 80px)" }} />
-        <p className="m-0 mt-1 font-shelf-mono text-[14px]" style={{ color: SOFT }}>@{p.username}</p>
-        <textarea value={d.bio} maxLength={280} rows={2} placeholder="Say something about what you watch, play and listen to…" aria-label="Bio"
-                  onChange={(e) => setD({ ...d, bio: e.target.value })}
-                  className="shelf-focus mt-4 block w-full max-w-2xl resize-none border-2 border-dashed border-transparent bg-transparent p-1 text-[18px] leading-snug outline-none placeholder:text-[#B9AE9C] hover:border-[#B9AE9C] focus:border-[#1A1714]" />
-
-        <Block title="Favorites" color={RED} vis={vis("favorites")} onVis={(v) => setVis("favorites", v)}>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {KINDS.map((k) => (
-              <FavoriteSlot key={k.kind} k={k} platforms={mine} value={d.favorites[k.kind] ?? null}
-                            onChange={(v) => setD({ ...d, favorites: { ...d.favorites, [k.kind]: v } })} />
-            ))}
-          </div>
-        </Block>
-
-        <Block title="On the shelf" color={TEAL} vis={vis("apps")} onVis={(v) => setVis("apps", v)}>
-          {mine.length ? (
-            <AppsGrid apps={mine.map(asApp)} control={(a) => <VisPicker value={vis(`app:${a.id}`)} onChange={(v) => setVis(`app:${a.id}`, v)} label={`Who sees ${a.name}`} compact />} />
-          ) : (
-            <HubLink to="/sources" className="shelf-focus inline-flex h-[140px] w-full items-center justify-center border-[3px] border-dashed text-[17px] font-bold no-underline sm:w-[280px]" style={{ borderColor: TEAL, color: INK, background: `${TEAL}22` }}>
-              + Add an app to your shelf
-            </HubLink>
-          )}
-        </Block>
-      </div>
-
-      {/* always here: what's changed, and saving it */}
+    <div className="pb-24">
+      <Shelf p={view} edit={{ d, setD, mine, apps, upload }} />
       <div className="fixed inset-x-0 bottom-0 z-40 border-t-[3px] pb-[env(safe-area-inset-bottom)]" style={{ background: INK, borderColor: MUSTARD }}>
         <div className="mx-auto flex max-w-[1344px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-12">
-          <span role="status" className="font-shelf-mono text-[13px] uppercase" style={{ color: note?.error ? "#F08A7E" : dirty ? MUSTARD : "#A39B8D" }}>
+          <span role="status" className="font-shelf-mono text-[13px] uppercase" style={{ color: note?.error ? "#F08A7E" : dirty ? MUSTARD : MUTED }}>
             {note?.error ? note.text : dirty ? "Unsaved changes" : note?.text ?? "Everything's saved"}
           </span>
           <div className="flex gap-2">
             <button type="button" disabled={!dirty || busy} onClick={() => { setD(saved); setNote(null); }}
-                    className="shelf-focus h-11 border-2 px-4 text-[15px] font-bold disabled:opacity-40" style={{ borderColor: "#EDE7DC", color: "#EDE7DC" }}>
-              Discard
-            </button>
+                    className="shelf-focus h-11 border-2 px-4 text-[15px] font-bold disabled:opacity-40" style={{ borderColor: CREAM, color: CREAM }}>Discard</button>
             <button type="button" disabled={!dirty || busy} onClick={save}
-                    className="shelf-focus h-11 px-6 text-[15px] font-bold disabled:opacity-40" style={{ background: MUSTARD, color: INK }}>
-              {busy ? "Saving…" : "Save"}
-            </button>
+                    className="shelf-focus h-11 px-6 text-[15px] font-bold disabled:opacity-40" style={{ background: MUSTARD, color: INK }}>{busy ? "Saving…" : "Save"}</button>
           </div>
         </div>
       </div>
@@ -265,190 +224,465 @@ function OwnProfile({ p }: { p: Profile }) {
   );
 }
 
-function TopStrip() {
+interface Edit {
+  d: Draft; setD: (d: Draft) => void; mine: PlatformSummary[]; apps: ProfileApp[]; upload: (f: File) => void;
+}
+
+/** The profile itself. With `edit`, the owner's controls show in place. */
+function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
+  const apps = p.apps ?? [];
+  const total = apps.reduce((s, a) => s + (a.hours ?? 0), 0);
+  const binding = bindingOf(total);
+  const trophies = useMemo(() => trophiesFor(apps, p.years), [apps, p.years]);
+  const vis = (key: string): Vis => edit?.d.visibility[key] ?? "public";
+  const setVis = (key: string, v: Vis) => edit && edit.setD({ ...edit.d, visibility: { ...edit.d.visibility, [key]: v } });
+  const hiddenAll = !edit && p.favorites === null && p.apps === null && p.years === null;
+  const showTop = p.banner.length > 0 || (p.favorites?.length ?? 0) > 0 || !!edit;
+
   return (
-    <div className="bg-[#141312] text-[#EDE7DC]">
+    <>
+      {/* ---------------- the bookcase ---------------- */}
+      <div style={{ background: NIGHT, color: CREAM }}>
+        <TopStrip dark />
+        <div className="mx-auto max-w-[1344px] px-4 pb-10 sm:px-6 lg:px-12">
+          <Identity p={p} binding={binding} total={total} edit={edit} />
+
+          {hiddenAll && (
+            <p className="mt-10 inline-block border-2 px-5 py-4 text-[17px]" style={{ borderColor: MUSTARD, color: CREAM }}>
+              {p.account_private ? "This account is private." : "Nothing on this shelf is shared with you yet."}
+            </p>
+          )}
+
+          {showTop && p.favorites !== null && (
+            <ShelfRow label="Top shelf" binding={binding} control={edit && <VisPicker dark value={vis("favorites")} onChange={(v) => setVis("favorites", v)} label="Who sees your top shelf" />}>
+              {p.banner.map((a) => <AppBook key={a.id} a={a} />)}
+              {(p.favorites ?? []).map((f, i) => (
+                <Cover key={`${f.title}-${i}`} f={f}
+                       onRemove={edit ? () => edit.setD({ ...edit.d, favorites: edit.d.favorites.filter((_, j) => j !== i) }) : undefined}
+                       onMove={edit ? (dir) => {
+                         const list = [...edit.d.favorites];
+                         const j = i + dir;
+                         if (j < 0 || j >= list.length) return;
+                         [list[i], list[j]] = [list[j], list[i]];
+                         edit.setD({ ...edit.d, favorites: list });
+                       } : undefined} />
+              ))}
+              {edit && edit.d.favorites.length < TOP_SHELF_MAX && (
+                <AddFavorite platforms={edit.mine} onPick={(f) => edit.setD({ ...edit.d, favorites: [...edit.d.favorites, f] })} />
+              )}
+              {edit && <BannerChooser edit={edit} />}
+            </ShelfRow>
+          )}
+
+          {p.years && p.years.length > 0 && (
+            <ShelfRow label="The years" binding={binding} control={edit && <VisPicker dark value={vis("years")} onChange={(v) => setVis("years", v)} label="Who sees your years" />}>
+              <YearSpines years={p.years} apps={apps} />
+            </ShelfRow>
+          )}
+
+          {p.apps !== null && trophies.length > 0 && (
+            <ShelfRow label="Trophies" binding={binding}>
+              {trophies.map((t) => <Medal key={t.id} t={t} />)}
+            </ShelfRow>
+          )}
+        </div>
+      </div>
+
+      {/* ---------------- the library cards ---------------- */}
+      <div className="mx-auto max-w-[1344px] px-4 pb-16 pt-10 sm:px-6 lg:px-12">
+        <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+          {p.apps !== null && apps.length > 0 && (
+            <LibraryCard title="Borrowing record" stripe={TEAL}
+                         control={edit && <VisPicker value={vis("apps")} onChange={(v) => setVis("apps", v)} label="Who sees your apps" />}>
+              <AppsRecord apps={apps} edit={edit} vis={vis} setVis={setVis} />
+            </LibraryCard>
+          )}
+          <div className="flex flex-col gap-6">
+            {p.apps !== null && apps.length > 0 && (
+              <LibraryCard title="Binding" stripe={binding.plank}>
+                <BindingCard binding={binding} total={total} />
+              </LibraryCard>
+            )}
+            {trophies.length > 0 && p.apps !== null && (
+              <LibraryCard title="Trophy log" stripe={MUSTARD}>
+                <ul className="m-0 list-none p-0">
+                  {trophies.map((t) => (
+                    <li key={t.id} className="flex items-center gap-3 border-t py-2.5 first:border-t-0" style={{ borderColor: "#D9CFBC" }}>
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 font-shelf-display text-[14px] leading-none" style={{ background: t.bg, color: t.fg, borderColor: INK }}>{t.big}</span>
+                      <span className="min-w-0"><span className="block text-[15px] font-bold">{t.label}</span><span className="block text-[13px]" style={{ color: SOFT }}>{t.detail}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              </LibraryCard>
+            )}
+          </div>
+        </div>
+        {edit && !edit.mine.length && (
+          <HubLink to="/sources" className="shelf-focus mt-6 inline-flex h-12 items-center px-6 text-[16px] font-bold no-underline" style={{ background: INK, color: PAPER }}>
+            + Add an app to fill your shelf
+          </HubLink>
+        )}
+      </div>
+    </>
+  );
+}
+
+function TopStrip({ dark = false }: { dark?: boolean }) {
+  return (
+    <div style={{ background: dark ? "transparent" : NIGHT }}>
       <div className="mx-auto flex max-w-[1344px] items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-12">
-        <HubLink to="/" className="shelf-focus font-shelf-display text-[26px] uppercase leading-none tracking-[0.06em] text-[#EDE7DC] no-underline">My Media Shelf</HubLink>
-        <HubLink to="/" className="shelf-focus text-[15px] font-medium text-[#EDE7DC] underline underline-offset-4">Back to the shelf</HubLink>
+        <HubLink to="/" className="shelf-focus font-shelf-display text-[26px] uppercase leading-none tracking-[0.06em] no-underline" style={{ color: CREAM }}>My Media Shelf</HubLink>
+        <HubLink to="/" className="shelf-focus text-[15px] font-medium underline underline-offset-4" style={{ color: CREAM }}>Back to the shelf</HubLink>
       </div>
     </div>
   );
 }
 
-/** Up to three apps as book spines on a plank, standing on the right so the picture never covers them. */
-function Banner({ apps }: { apps: ProfileApp[] }) {
-  const colors = shelfColors(apps.map((a) => a.id));
-  const max = Math.max(1, ...apps.map((a) => a.hours ?? 0));
+function Identity({ p, binding, total, edit }: { p: Profile; binding: ReturnType<typeof bindingOf>; total: number; edit?: Edit }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const photo = <Avatar p={p} />;
   return (
-    <div className="bg-[#141312]">
-      <div className="mx-auto flex h-[200px] max-w-[1344px] items-end justify-end gap-2 px-4 sm:h-[250px] sm:gap-3 sm:px-6 lg:px-12">
-        {apps.map((a) => {
-          const h = a.hours != null ? 0.55 + 0.45 * Math.sqrt(a.hours / max) : 0.6;
-          return (
-            <div key={a.id} className="flex flex-col items-center justify-between overflow-hidden px-1 py-3"
-                 style={{ background: colors[a.id].bg, color: colors[a.id].fg, height: `${h * 100}%`, width: "clamp(62px, 13vw, 140px)" }}>
-              <span className="text-center font-shelf-display leading-none" style={{ fontSize: "clamp(15px, 2vw, 24px)" }}>{hoursText(a).toUpperCase()}</span>
-              <span className="shelf-vertical font-shelf-display uppercase leading-none" style={{ fontSize: "clamp(26px, 3.6vw, 48px)" }}>{a.name}</span>
-            </div>
-          );
-        })}
+    <section className="mt-4 flex flex-wrap items-end gap-x-7 gap-y-5">
+      {edit ? (
+        <button type="button" onClick={() => fileRef.current?.click()} aria-label={p.avatar ? "Change your picture" : "Add a picture"} className="shelf-focus group relative rounded-full">
+          {photo}
+          <span className="absolute inset-0 flex items-center justify-center rounded-full bg-[#141312]/60 font-shelf-mono text-[12px] uppercase opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" style={{ color: CREAM }}>
+            {p.avatar ? "Change" : "Add photo"}
+          </span>
+          <span aria-hidden className="absolute bottom-1 right-1 flex h-9 w-9 items-center justify-center rounded-full border-2 font-shelf-display text-[22px] leading-none" style={{ background: MUSTARD, borderColor: NIGHT, color: INK }}>+</span>
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden"
+                 onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) edit.upload(f); }} />
+        </button>
+      ) : photo}
+      <div className="min-w-0 flex-1">
+        {edit ? (
+          <input value={edit.d.display_name} maxLength={50} placeholder={p.username} aria-label="Display name"
+                 onChange={(e) => edit.setD({ ...edit.d, display_name: e.target.value })}
+                 className="shelf-focus w-full border-b-2 border-dashed border-transparent bg-transparent font-shelf-display uppercase leading-[0.9] outline-none placeholder:text-[#5C554B] hover:border-[#5C554B] focus:border-[#EDE7DC]"
+                 style={{ fontSize: "clamp(48px, 7vw, 104px)", color: CREAM }} />
+        ) : (
+          <h1 className="m-0 break-words font-shelf-display font-normal uppercase leading-[0.9]" style={{ fontSize: "clamp(48px, 7vw, 104px)" }}>{p.display_name || p.username}</h1>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2 font-shelf-mono text-[13px] uppercase">
+          <span style={{ color: MUTED }}>@{p.username}</span>
+          {total > 0 && <span className="px-2 py-0.5" style={{ background: binding.plank, color: binding.name === "Paper" || binding.name === "Gilt" ? INK : CREAM }}>{binding.name} binding · {num(Math.round(total))} h</span>}
+          {edit ? (
+            <label className="shelf-focus cursor-pointer px-2 py-0.5" style={{ background: edit.d.account_private ? CREAM : TEAL, color: edit.d.account_private ? INK : CREAM }}>
+              <input type="checkbox" className="sr-only" checked={edit.d.account_private} onChange={(e) => edit.setD({ ...edit.d, account_private: e.target.checked })} />
+              {edit.d.account_private ? "Private account" : "Public account"}
+            </label>
+          ) : p.account_private && <span style={{ color: MUTED }}>· private account</span>}
+        </div>
+        {edit ? (
+          <textarea value={edit.d.bio} maxLength={280} rows={2} placeholder="Say something about what you watch, play and listen to…" aria-label="Bio"
+                    onChange={(e) => edit.setD({ ...edit.d, bio: e.target.value })}
+                    className="shelf-focus mt-3 block w-full max-w-2xl resize-none border-2 border-dashed border-transparent bg-transparent p-1 text-[18px] leading-snug outline-none placeholder:text-[#5C554B] hover:border-[#5C554B] focus:border-[#EDE7DC]"
+                    style={{ color: "#C9C2B5" }} />
+        ) : p.bio && <p className="m-0 mt-3 max-w-2xl whitespace-pre-line text-[18px] leading-snug" style={{ color: "#C9C2B5" }}>{p.bio}</p>}
       </div>
-      <div className="shelf-line" />
-    </div>
+    </section>
   );
 }
 
-function Avatar({ p, size = 128 }: { p: Pick<Profile, "avatar" | "username" | "display_name">; size?: number }) {
+function Avatar({ p, size = 132 }: { p: Pick<Profile, "avatar" | "username" | "display_name">; size?: number }) {
   return p.avatar ? (
-    <img src={p.avatar} alt="" className="block shrink-0 rounded-full border-[3px] object-cover" style={{ width: size, height: size, borderColor: INK, background: CARD }} />
+    <img src={p.avatar} alt="" className="block shrink-0 rounded-full border-[3px] object-cover" style={{ width: size, height: size, borderColor: MUSTARD, background: CARD }} />
   ) : (
     <span aria-hidden className="flex shrink-0 items-center justify-center rounded-full border-[3px] font-shelf-display uppercase"
-          style={{ width: size, height: size, borderColor: INK, background: MUSTARD, fontSize: size * 0.45 }}>
+          style={{ width: size, height: size, borderColor: CREAM, background: MUSTARD, color: INK, fontSize: size * 0.45 }}>
       {(p.display_name || p.username).charAt(0)}
     </span>
   );
 }
 
-/** A section: its name on a colored tab, and (on your own profile) who may see it. */
-function Block({ title, color, vis, onVis, children }: { title: string; color: string; vis?: Vis; onVis?: (v: Vis) => void; children: React.ReactNode }) {
+/** One shelf of the bookcase: things standing on a plank in the binding's color, with a small label. */
+function ShelfRow({ label, binding, control, children }: { label: string; binding: ReturnType<typeof bindingOf>; control?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="mt-12">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="m-0 inline-block px-3 py-1.5 font-shelf-display text-[26px] font-normal uppercase leading-none" style={{ background: color, color: "#fff" }}>{title}</h2>
-        {vis && onVis && <VisPicker value={vis} onChange={onVis} label={`Who sees ${title.toLowerCase()}`} />}
+    <section className="mt-10">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="m-0 font-shelf-mono text-[12px] font-normal uppercase tracking-[0.08em]" style={{ color: MUTED }}>{label}</h2>
+        {control}
       </div>
-      {children}
+      <div className="no-scrollbar flex min-h-[60px] items-end gap-2.5 overflow-x-auto px-1 sm:gap-3">{children}</div>
+      <div className="h-3" style={{ background: binding.plank, boxShadow: `inset 0 -4px 0 ${binding.edge}` }} />
     </section>
   );
 }
 
-function FavoriteCard({ k, f }: { k: (typeof KINDS)[number]; f: Favorite }) {
-  const c = KIND_COLOR[k.kind];
+function AppBook({ a }: { a: ProfileApp }) {
+  const c = shelfColors([a.id])[a.id];
   return (
-    <article className="flex h-full flex-col overflow-hidden border-2" style={{ borderColor: INK, background: c.bg, color: c.fg }}>
-      <div className="aspect-[2/3] w-full border-b-2" style={{ background: "#E3D8C2", borderColor: INK }}>
-        {f.image && <img src={f.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />}
-      </div>
-      <div className="flex-1 p-3">
-        <span className="font-shelf-mono text-[11px] uppercase opacity-80">Favorite {k.label.toLowerCase()}</span>
-        <p className="m-0 mt-1 text-[16px] font-bold leading-tight">{f.title}</p>
-        {f.subtitle && <p className="m-0 text-[14px] opacity-80">{f.subtitle}</p>}
-      </div>
-    </article>
+    <div className="flex h-[210px] w-[66px] shrink-0 flex-col items-center justify-between py-3 sm:w-[78px]" style={{ background: c.bg, color: c.fg }} title={`${a.name}: ${hoursText(a)}`}>
+      <span className="text-center font-shelf-display text-[15px] leading-none">{hoursText(a).replace(" hrs", "").toUpperCase()}</span>
+      <span className="shelf-vertical font-shelf-display text-[34px] uppercase leading-none">{a.name}</span>
+    </div>
   );
 }
 
-function AppsGrid({ apps, control }: { apps: ProfileApp[]; control?: (a: ProfileApp) => React.ReactNode }) {
-  const colors = shelfColors(apps.map((a) => a.id));
+/** A favorite standing face-out, its real cover art; on your own shelf it can be moved or taken off. */
+function Cover({ f, onRemove, onMove }: { f: Favorite; onRemove?: () => void; onMove?: (dir: -1 | 1) => void }) {
+  const c = shelfColors([f.platform])[f.platform];
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      {apps.map((a) => (
-        <div key={a.id} className="flex min-h-[140px] flex-col justify-between gap-2 p-4" style={{ background: colors[a.id].bg, color: colors[a.id].fg }}>
-          <span className="font-shelf-display text-[30px] uppercase leading-[0.9]">{a.name}</span>
-          <span className="font-shelf-mono text-[12px] uppercase leading-tight">
-            {hoursText(a)}{a.since ? <><br />since {a.since.slice(0, 4)}</> : null}
+    <figure className="group relative m-0 w-[118px] shrink-0 sm:w-[132px]" title={f.subtitle ? `${f.title} · ${f.subtitle}` : f.title}>
+      <div className="aspect-[2/3] w-full overflow-hidden border-2" style={{ borderColor: CREAM, background: c.bg }}>
+        {f.image ? <img src={f.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+          : <span className="flex h-full items-center justify-center p-2 text-center font-shelf-display text-[22px] uppercase leading-none" style={{ color: c.fg }}>{f.title}</span>}
+      </div>
+      <figcaption className="absolute inset-x-0 bottom-0 translate-y-1 bg-[#141312]/90 px-2 py-1 font-shelf-mono text-[10px] uppercase leading-tight opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100" style={{ color: CREAM }}>
+        {f.title}
+      </figcaption>
+      {onRemove && (
+        <div className="absolute inset-x-1 top-1 flex justify-between opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+          <span className="flex gap-1">
+            <button type="button" onClick={() => onMove?.(-1)} aria-label={`Move ${f.title} left`} className="shelf-focus h-7 w-7 border-2 bg-[#141312] text-[13px] leading-none" style={{ borderColor: CREAM, color: CREAM }}>‹</button>
+            <button type="button" onClick={() => onMove?.(1)} aria-label={`Move ${f.title} right`} className="shelf-focus h-7 w-7 border-2 bg-[#141312] text-[13px] leading-none" style={{ borderColor: CREAM, color: CREAM }}>›</button>
           </span>
-          {control && <div className="bg-[#F4EEE3] text-[#1A1714]">{control(a)}</div>}
+          <button type="button" onClick={onRemove} aria-label={`Take ${f.title} off the shelf`} className="shelf-focus h-7 w-7 rounded-full border-2 font-shelf-display text-[18px] leading-none" style={{ borderColor: INK, background: CREAM, color: INK }}>×</button>
         </div>
-      ))}
-    </div>
+      )}
+    </figure>
   );
 }
 
-/** Your shelf's numbers, as the profile shows them. */
-function shelfApps(list: PlatformSummary[]) {
-  return list.filter((x) => x.has_data && x.shelf !== false).map((x) => ({
-    id: x.id,
-    hours: x.family === "social" ? null : Math.round(((x.est_s ?? 0) / 3600) * 10) / 10,
-    count: x.headline?.value ?? x.items ?? null,
-    unit: x.headline?.unit ?? x.vocab.items,
-    since: x.first_date ? x.first_date.slice(0, 7) : null,
-  }));
-}
-
-function VisPicker({ value, onChange, label, compact = false }: { value: Vis; onChange: (v: Vis) => void; label: string; compact?: boolean }) {
+/** A panel over the page (fixed to the window, so the sideways-scrolling shelves can't clip it).
+ *  Escape or a click outside closes it. */
+function Modal({ title, onClose, children, tall = false }: { title: string; onClose: () => void; children: React.ReactNode; tall?: boolean }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onClose]);
   return (
-    <div role="radiogroup" aria-label={label} className={`flex border-2 ${compact ? "w-full" : ""}`} style={{ borderColor: INK, background: compact ? undefined : CARD }}>
-      {(Object.keys(VIS_LABEL) as Vis[]).map((v) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
-                className={`shelf-focus font-shelf-mono uppercase ${compact ? "h-7 flex-1 px-1 text-[10px]" : "h-9 px-3 text-[12px]"}`}
-                style={{ background: value === v ? INK : "transparent", color: value === v ? PAPER : INK }}>
-          {compact && v === "private" ? "Me" : VIS_LABEL[v]}
-        </button>
-      ))}
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#141312]/70 p-4 sm:items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-label={title}
+           className={`flex w-full max-w-[440px] flex-col border-2 p-4 shadow-[8px_8px_0_#E2A93B] ${tall ? "h-[min(560px,85vh)]" : "max-h-[85vh]"}`}
+           style={{ background: PAPER, borderColor: INK, color: INK }}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-shelf-display text-[26px] uppercase leading-none">{title}</span>
+          <button type="button" onClick={onClose} aria-label="Close" className="shelf-focus font-shelf-display text-[28px] leading-none">×</button>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }
 
-interface Candidate { title: string; subtitle: string | null; image: string | null; platform: string }
+interface Candidate extends Favorite { kind: Kind }
 
-/** A favorite on your own profile: the card, or a bright "+" slot; clicking either opens the chooser. */
-function FavoriteSlot({ k, platforms, value, onChange }: {
-  k: (typeof KINDS)[number]; platforms: PlatformSummary[]; value: Favorite | null; onChange: (v: Favorite | null) => void;
-}) {
-  const sources = platforms.filter((x) => k.platforms.includes(x.id));
+function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPick: (f: Favorite) => void }) {
   const [open, setOpen] = useState(false);
+  const kinds = SOURCES.filter((s) => platforms.some((x) => s.platforms.includes(x.id)));
+  const [kind, setKind] = useState<Kind | null>(null);
+  const active = kinds.find((k) => k.kind === kind) ?? kinds[0];
   const [filter, setFilter] = useState("");
-  const c = KIND_COLOR[k.kind];
+  const sources = active ? platforms.filter((x) => active.platforms.includes(x.id)) : [];
   const q = useQuery<Candidate[]>({
-    queryKey: ["fav-candidates", k.kind, sources.map((s) => s.id).join(",")],
+    queryKey: ["fav-candidates", active?.kind, sources.map((s) => s.id).join(",")],
     enabled: open && sources.length > 0,
     queryFn: async () => {
       const lists = await Promise.all(sources.map(async (s) => {
-        const r = await getJson<TopResponse>(`/api/${k.path}?platform=${s.id}&range=all&limit=40`);
+        const r = await getJson<TopResponse>(`/api/${active!.path}?platform=${s.id}&range=all&limit=40`);
         return r.items.map((i) => {
           const extra = i as unknown as Record<string, string | null | undefined>;
-          return { title: i.title ?? "", subtitle: extra.artist ?? i.channel ?? s.name, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: s.id };
+          return { kind: active!.kind, title: i.title ?? "", subtitle: extra.artist ?? i.channel ?? s.name, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: s.id };
         });
       }));
       return lists.flat().filter((x) => x.title);
     },
   });
-  const shown = (q.data ?? []).filter((x) => x.title.toLowerCase().includes(filter.toLowerCase())).slice(0, 24);
-  const app = k.kind === "song" || k.kind === "album" ? "Spotify" : k.kind === "game" ? "a game app" : "a shows app";
+  const shown = (q.data ?? []).filter((x) => x.title.toLowerCase().includes(filter.toLowerCase())).slice(0, 30);
+  if (!kinds.length) return null;
   return (
-    <div className="relative">
-      {value ? (
-        <div className="relative h-full">
-          <button type="button" onClick={() => setOpen(true)} className="shelf-focus block h-full w-full text-left" aria-label={`Change your favorite ${k.label.toLowerCase()}`}>
-            <FavoriteCard k={k} f={value} />
-          </button>
-          <button type="button" onClick={() => onChange(null)} aria-label={`Remove your favorite ${k.label.toLowerCase()}`}
-                  className="shelf-focus absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full border-2 bg-[#F4EEE3] font-shelf-display text-[20px] leading-none" style={{ borderColor: INK }}>×</button>
-        </div>
-      ) : (
-        <button type="button" onClick={() => sources.length && setOpen(true)} disabled={!sources.length}
-                className="shelf-focus flex aspect-[2/3] w-full flex-col items-center justify-center gap-2 border-[3px] border-dashed p-4 text-center disabled:cursor-not-allowed"
-                style={{ borderColor: c.bg, background: `${c.bg}22`, color: INK }}>
-          <span className="flex h-14 w-14 items-center justify-center rounded-full font-shelf-display text-[36px] leading-none" style={{ background: c.bg, color: c.fg }}>+</span>
-          <span className="font-shelf-display text-[24px] uppercase leading-none">Favorite {k.label}</span>
-          {!sources.length && <span className="text-[13px]" style={{ color: SOFT }}>Add {app} to your shelf first</span>}
-        </button>
-      )}
+    <div className="relative shrink-0">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+              className="shelf-focus flex aspect-[2/3] w-[118px] flex-col items-center justify-center gap-2 border-[3px] border-dashed sm:w-[132px]"
+              style={{ borderColor: MUSTARD, color: MUSTARD }}>
+        <span className="font-shelf-display text-[44px] leading-none">+</span>
+        <span className="px-2 text-center font-shelf-mono text-[11px] uppercase leading-tight">Add a favorite</span>
+      </button>
       {open && (
-        <div role="dialog" aria-label={`Pick your favorite ${k.label.toLowerCase()}`}
-             className="absolute left-0 top-0 z-30 w-[min(320px,85vw)] border-2 p-3 shadow-[6px_6px_0_#1A1714]" style={{ background: PAPER, borderColor: INK }}>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-shelf-display text-[22px] uppercase leading-none">Favorite {k.label}</span>
-            <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="shelf-focus font-shelf-display text-[24px] leading-none">×</button>
+        <Modal title="Add to your top shelf" onClose={() => setOpen(false)} tall>
+          <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
+            {kinds.map((k) => (
+              <button key={k.kind} type="button" onClick={() => setKind(k.kind)} aria-pressed={active?.kind === k.kind}
+                      className="shelf-focus h-8 shrink-0 border-2 px-3 font-shelf-display text-[17px] uppercase leading-none"
+                      style={{ borderColor: INK, background: active?.kind === k.kind ? INK : "transparent", color: active?.kind === k.kind ? PAPER : INK }}>{k.label}</button>
+            ))}
           </div>
-          <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search your top ones…" aria-label={`Search ${k.label.toLowerCase()}s`}
-                 className="shelf-focus h-10 w-full border-2 px-3 text-[15px] outline-none" style={{ borderColor: INK, background: CARD }} />
-          <ul className="m-0 mt-2 max-h-72 list-none overflow-auto p-0">
+          <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search your top ones…" aria-label="Search"
+                 className="shelf-focus mt-3 h-10 w-full border-2 px-3 text-[15px] outline-none" style={{ borderColor: INK, background: CARD }} />
+          <ul className="m-0 mt-2 min-h-0 flex-1 list-none overflow-auto p-0">
             {q.isLoading && <li className="py-2 text-[14px]">Loading…</li>}
             {shown.map((x, i) => (
               <li key={`${x.platform}-${i}`}>
-                <button type="button" onClick={() => { onChange(x); setOpen(false); }}
+                <button type="button" onClick={() => { onPick(x); setOpen(false); setFilter(""); }}
                         className="shelf-focus flex w-full items-center gap-3 px-1 py-1.5 text-left hover:bg-[#EDE3D0]">
-                  {x.image ? <img src={x.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-10 w-8 shrink-0 object-cover" /> : <span className="h-10 w-8 shrink-0" style={{ background: "#E3D8C2" }} />}
+                  {x.image ? <img src={x.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-12 w-9 shrink-0 object-cover" /> : <span className="h-12 w-9 shrink-0" style={{ background: "#E3D8C2" }} />}
                   <span className="min-w-0"><span className="block truncate text-[15px] font-bold">{x.title}</span><span className="block truncate text-[13px]" style={{ color: SOFT }}>{x.subtitle}</span></span>
                 </button>
               </li>
             ))}
           </ul>
-        </div>
+        </Modal>
       )}
+    </div>
+  );
+}
+
+function BannerChooser({ edit }: { edit: Edit }) {
+  const [open, setOpen] = useState(false);
+  const toggle = (id: string) => {
+    const b = edit.d.banner_apps;
+    edit.setD({ ...edit.d, banner_apps: b.includes(id) ? b.filter((x) => x !== id) : b.length < 3 ? [...b, id] : b });
+  };
+  return (
+    <div className="relative shrink-0 self-stretch">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+              className="shelf-focus flex h-full min-h-[120px] w-[66px] items-center justify-center border-[3px] border-dashed"
+              style={{ borderColor: MUTED, color: MUTED }}>
+        <span className="shelf-vertical font-shelf-mono text-[11px] uppercase">{edit.d.banner_apps.length ? "Change books" : "+ App books"}</span>
+      </button>
+      {open && (
+        <Modal title="Up to 3 app books" onClose={() => setOpen(false)}>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {edit.mine.map((x) => {
+              const on = edit.d.banner_apps.includes(x.id);
+              return (
+                <button key={x.id} type="button" onClick={() => toggle(x.id)} aria-pressed={on}
+                        className="shelf-focus h-10 border-2 px-3 font-shelf-display text-[19px] uppercase leading-none"
+                        style={{ borderColor: INK, background: on ? MUSTARD : "transparent", opacity: !on && edit.d.banner_apps.length >= 3 ? 0.35 : 1 }}>
+                  {on ? `${edit.d.banner_apps.indexOf(x.id) + 1} · ` : ""}{x.name}
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" onClick={() => setOpen(false)} className="shelf-focus mt-5 h-11 self-start px-6 text-[15px] font-bold" style={{ background: INK, color: PAPER }}>Done</button>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/** One spine per year, as thick as its hours, colored by that year's biggest app; open one for the split. */
+function YearSpines({ years, apps }: { years: YearRow[]; apps: ProfileApp[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const colors = shelfColors([...new Set([...apps.map((a) => a.id), ...years.flatMap((y) => Object.keys(y.by_app))])]);
+  const names = Object.fromEntries(apps.map((a) => [a.id, a.name]));
+  const max = Math.max(1, ...years.map((y) => y.hours));
+  return (
+    <>
+      {years.map((y) => {
+        const top = Object.entries(y.by_app).sort((a, b) => b[1] - a[1])[0]?.[0];
+        const c = top ? colors[top] : { bg: "#3A342C", fg: CREAM };
+        const w = 40 + Math.round(52 * Math.sqrt(y.hours / max));
+        const isOpen = open === y.year;
+        return (
+          <div key={y.year} className="relative shrink-0">
+            <button type="button" onClick={() => setOpen(isOpen ? null : y.year)} aria-expanded={isOpen}
+                    aria-label={`${y.year}: ${num(Math.round(y.hours))} hours`}
+                    className="shelf-focus shelf-tip flex h-[150px] flex-col items-center justify-between py-2.5"
+                    style={{ width: w, background: c.bg, color: c.fg, outline: isOpen ? `3px solid ${MUSTARD}` : undefined, outlineOffset: 2 }}>
+              <span className="font-shelf-mono text-[10px] leading-none">{short(Math.round(y.hours))}</span>
+              <span className="shelf-vertical font-shelf-display text-[30px] leading-none">{y.year}</span>
+            </button>
+            {isOpen && (
+              <Modal title={String(y.year)} onClose={() => setOpen(null)}>
+                <p className="m-0 mt-1 font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>{num(Math.round(y.hours))} hours</p>
+                <ul className="m-0 mt-3 list-none p-0">
+                  {Object.entries(y.by_app).sort((a, b) => b[1] - a[1]).map(([id, h]) => (
+                    <li key={id} className="flex items-center justify-between gap-2 py-0.5 text-[14px]">
+                      <span className="flex items-center gap-2"><span className="h-3 w-3" style={{ background: colors[id]?.bg }} />{names[id] ?? id}</span>
+                      <span className="font-shelf-mono text-[12px]">{num(Math.round(h))} h</span>
+                    </li>
+                  ))}
+                </ul>
+              </Modal>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function Medal({ t }: { t: Trophy }) {
+  return (
+    <figure className="m-0 flex w-[84px] shrink-0 flex-col items-center gap-1.5 pb-2" title={t.detail}>
+      <span className="flex h-[70px] w-[70px] items-center justify-center rounded-full border-[3px] font-shelf-display text-[26px] leading-none shadow-[0_4px_0_rgba(0,0,0,.35)]"
+            style={{ background: t.bg, color: t.fg, borderColor: CREAM }}>{t.big}</span>
+      <figcaption className="text-center font-shelf-mono text-[10px] uppercase leading-tight" style={{ color: CREAM }}>{t.label}</figcaption>
+    </figure>
+  );
+}
+
+function LibraryCard({ title, stripe, control, children }: { title: string; stripe: string; control?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="border-2" style={{ borderColor: INK, background: CARD }}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 px-5 py-3" style={{ borderColor: INK, background: stripe }}>
+        <h2 className="m-0 font-shelf-display text-[28px] font-normal uppercase leading-none" style={{ color: stripe === MUSTARD || stripe === "#CFC3AE" || stripe === "#C9A227" ? INK : "#fff" }}>{title}</h2>
+        {control}
+      </div>
+      <div className="p-5">{children}</div>
+    </section>
+  );
+}
+
+/** Your apps as rows on a library card: name, number, since when; a date stamp for the first year. */
+function AppsRecord({ apps, edit, vis, setVis }: { apps: ProfileApp[]; edit?: Edit; vis: (k: string) => Vis; setVis: (k: string, v: Vis) => void }) {
+  const colors = shelfColors(apps.map((a) => a.id));
+  const sorted = [...apps].sort((a, b) => (b.hours ?? -1) - (a.hours ?? -1));
+  return (
+    <ul className="m-0 list-none p-0">
+      {sorted.map((a) => (
+        <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t py-3 first:border-t-0" style={{ borderColor: "#D9CFBC" }}>
+          <span className="h-9 w-3 shrink-0" style={{ background: colors[a.id].bg }} />
+          <span className="min-w-[120px] flex-1 font-shelf-display text-[24px] uppercase leading-none">{a.name}</span>
+          <span className="font-shelf-mono text-[14px]">{hoursText(a)}</span>
+          {a.since && (
+            <span className="-rotate-3 border-2 px-1.5 py-0.5 font-shelf-mono text-[11px] uppercase" style={{ borderColor: RED, color: RED }}>Since {a.since.slice(0, 4)}</span>
+          )}
+          {edit && <div className="basis-full sm:basis-auto"><VisPicker value={vis(`app:${a.id}`)} onChange={(v) => setVis(`app:${a.id}`, v)} label={`Who sees ${a.name}`} small /></div>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>; total: number }) {
+  const next = binding.next;
+  const pct = next ? Math.min(100, ((total - binding.from) / (next.from - binding.from)) * 100) : 100;
+  return (
+    <>
+      <p className="m-0 font-shelf-display text-[44px] uppercase leading-none">{binding.name}</p>
+      <p className="m-0 mt-1 text-[15px]" style={{ color: SOFT }}>{num(Math.round(total))} hours across every app</p>
+      <div className="mt-4 flex gap-1">
+        {BINDINGS.map((b) => (
+          <span key={b.name} className="h-3 flex-1" style={{ background: total >= b.from ? b.plank : "#E3D8C2" }} title={`${b.name}: ${num(b.from)}+ h`} />
+        ))}
+      </div>
+      {next ? (
+        <>
+          <div className="mt-4 h-3 border-2" style={{ borderColor: INK }}><div className="h-full" style={{ width: `${pct}%`, background: INK }} /></div>
+          <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase">{num(Math.ceil(next.from - total))} h to {next.name}</p>
+        </>
+      ) : <p className="m-0 mt-3 font-shelf-mono text-[12px] uppercase">The finest binding there is.</p>}
+    </>
+  );
+}
+
+function VisPicker({ value, onChange, label, dark = false, small = false }: { value: Vis; onChange: (v: Vis) => void; label: string; dark?: boolean; small?: boolean }) {
+  const fg = dark ? CREAM : INK;
+  const bgOn = dark ? CREAM : INK;
+  const fgOn = dark ? INK : PAPER;
+  return (
+    <div role="radiogroup" aria-label={label} className="flex border-2" style={{ borderColor: fg }}>
+      {(Object.keys(VIS_LABEL) as Vis[]).map((v) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
+                className={`shelf-focus font-shelf-mono uppercase ${small ? "h-7 px-2 text-[10px]" : "h-8 px-3 text-[11px]"}`}
+                style={{ background: value === v ? bgOn : "transparent", color: value === v ? fgOn : fg }}>
+          {VIS_LABEL[v]}
+        </button>
+      ))}
     </div>
   );
 }
