@@ -78,14 +78,16 @@ def main() -> None:
         print("WARNING: --lan is on. Other devices on your network can reach this app. Every API call still "
               "needs the app token, but only use this on a network you trust.")
     url = f"http://localhost:{args.port}" + ("/sources" if first_run else "")
-    print(f"\nWrapped is running at {url}  (Ctrl+C to stop)")
+    print(f"\nMy Media Shelf is running at {url}  (Ctrl+C to stop)")
     if not args.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     # localhost only unless --lan (opt-in): your history is never exposed to the network by default
     app = create_app(cfg, dev=args.dev, lan=args.lan)
     app.state.scheduler.start()              # background sync for live sources (no-op when there are none)
+    # proxy_headers off: nothing sits in front of this server, so an X-Forwarded-For header is a lie anyone on
+    # the machine could tell to dodge the per-address rate limits (a hosted deployment trusts only its proxy)
     uvicorn.run(app, host="0.0.0.0" if args.lan else "127.0.0.1",  # nosec B104
-                port=args.port, log_level="warning")
+                port=args.port, log_level="warning", proxy_headers=False)
 
 
 if __name__ == "__main__":

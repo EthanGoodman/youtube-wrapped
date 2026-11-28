@@ -23,6 +23,7 @@ import time
 from dataclasses import dataclass
 
 import segno
+from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
@@ -53,7 +54,7 @@ LOGIN_FAILED = "Wrong email, username or password."
 
 @dataclass
 class AuthSettings:
-    base_url: str = "http://127.0.0.1:8000"      # where links in emails point (never taken from the Host header)
+    base_url: str = "http://localhost:8000"      # where links in emails point (never taken from the Host header)
     secure_cookies: bool = False                  # True on https (adds Secure + the __Host- prefix)
 
     @property
@@ -332,8 +333,8 @@ def router(acc: Accounts) -> APIRouter:
         user = acc.store.user_by_login(who) if who else None
         if not passwords.verify(user.password_hash if user else None, body.password):
             acc.limiter.hit("login_who", who)
-            if user:
-                acc.store.audit(user.id, "login_failed", short_ip(ip))
+            # the same database write either way, so a real account doesn't answer measurably slower
+            acc.store.audit(user.id if user else None, "login_failed", short_ip(ip))
             raise HTTPException(401, LOGIN_FAILED)
         if user.has_2fa:
             if not body.code and not body.recovery_code:
@@ -405,6 +406,8 @@ def router(acc: Accounts) -> APIRouter:
                                 f"Hi {user.username},\n\nChoose a new password:\n{acc.settings.base_url}/reset#{token}\n\n"
                                 "The link works once, for 30 minutes. If you didn't ask, ignore this email: your password hasn't changed.")
                 acc.store.audit(user.id, "reset_requested", short_ip(client_ip(request)))
+            else:
+                acc.store.audit(None, "reset_requested", short_ip(client_ip(request)))   # same write, same time
         return {"detail": "If there's an account with that email, we've sent a reset link."}
 
     @r.post("/reset", dependencies=[Depends(anon_write)])
@@ -539,6 +542,10 @@ def router(acc: Accounts) -> APIRouter:
     # -- Google ----------------------------------------------------------------------------------
     @r.get("/google/start")
     def google_start(request: Request, link: bool = False):
+        # start on the configured address, so the state cookie lives where Google sends the browser back
+        want = urlsplit(acc.settings.base_url).netloc
+        if want and request.headers.get("host") != want:
+            return RedirectResponse(f"{acc.settings.base_url}/api/account/google/start" + ("?link=1" if link else ""), status_code=303)
         link_user = None
         if link:
             found = current_session(acc, request)

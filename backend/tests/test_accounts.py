@@ -41,8 +41,8 @@ class FakeGooglePost:
 @pytest.fixture
 def env(tmp_path):
     google_post = FakeGooglePost()
-    acc = Accounts(Store(":memory:"), Keys(b"k" * 32), AuthSettings(base_url="https://shelf.test"), Outbox(None),
-                   limiter=RateLimiter(), google=Google("cid.apps", "csecret", "https://shelf.test/api/account/google/callback",
+    acc = Accounts(Store(":memory:"), Keys(b"k" * 32), AuthSettings(base_url="http://127.0.0.1"), Outbox(None),
+                   limiter=RateLimiter(), google=Google("cid.apps", "csecret", "http://127.0.0.1/api/account/google/callback",
                                                         post=google_post), breach_fetch=no_breach)
     app = create_app(load_config(), static_dir=tmp_path / "nodist", accounts=acc)
     c = make_client(app)
@@ -425,7 +425,7 @@ def test_google_never_takes_over_an_existing_account(env):
 
 
 def test_google_start_isnt_available_without_setup(tmp_path):
-    acc = Accounts(Store(":memory:"), Keys(b"k" * 32), AuthSettings(), Outbox(None), breach_fetch=no_breach)
+    acc = Accounts(Store(":memory:"), Keys(b"k" * 32), AuthSettings(base_url="http://127.0.0.1"), Outbox(None), breach_fetch=no_breach)
     c = make_client(create_app(load_config(), static_dir=tmp_path / "nodist", accounts=acc))
     assert c.get("/api/account/me").json()["google_available"] is False
     assert c.get("/api/account/google/start", follow_redirects=False).status_code == 404
@@ -434,3 +434,48 @@ def test_google_start_isnt_available_without_setup(tmp_path):
 def test_secure_cookie_names_on_https():
     s = AuthSettings(secure_cookies=True)
     assert s.session_cookie.startswith("__Host-") and s.csrf_cookie.startswith("__Host-")
+
+
+# ------------------------------------------------------------------ regressions from the security test pass
+
+def test_account_answers_are_never_cached(env):
+    signup(env)
+    login(env)
+    for path in ("/api/account/me", "/api/account/sessions", "/api/account/activity"):
+        assert env.get(path).headers.get("cache-control") == "no-store", path
+
+
+def test_failed_logins_do_the_same_work_for_unknown_names(env):
+    """A real account mustn't answer slower than a made-up one: both paths write one audit row."""
+    signup(env)
+    count = lambda: env.acc.store.conn.execute("SELECT COUNT(*) FROM audit WHERE event = 'login_failed'").fetchone()[0]  # noqa: E731
+    before = count()
+    login(env, password="wrong guess here")
+    login(env, who="ghost", password="wrong guess here")
+    assert count() == before + 2
+
+
+def test_forgot_password_does_the_same_work_either_way(env):
+    signup(env)
+    count = lambda: env.acc.store.conn.execute("SELECT COUNT(*) FROM audit WHERE event = 'reset_requested'").fetchone()[0]  # noqa: E731
+    env.post("/api/account/forgot", json={"email": "ada@example.com"}, headers=csrf(env))
+    env.post("/api/account/forgot", json={"email": "ghost@example.com"}, headers=csrf(env))
+    assert count() == 2
+
+
+def test_google_starts_on_the_configured_address(tmp_path):
+    """Opened on another host name (localhost vs 127.0.0.1), the browser is first sent to the configured one,
+    so the state cookie and Google's return address agree."""
+    acc = Accounts(Store(":memory:"), Keys(b"k" * 32), AuthSettings(base_url="http://localhost:8000"), Outbox(None),
+                   google=Google("cid", "sec", "http://localhost:8000/api/account/google/callback"), breach_fetch=no_breach)
+    c = make_client(create_app(load_config(), static_dir=tmp_path / "nodist", accounts=acc))
+    r = c.get("/api/account/google/start", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "http://localhost:8000/api/account/google/start"
+
+
+def test_run_py_ignores_forwarded_headers():
+    """Nothing sits in front of the local server, so X-Forwarded-For must not change who a caller is
+    (otherwise one machine could dodge every per-address rate limit)."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "run.py").read_text(encoding="utf-8")
+    assert "proxy_headers=False" in src

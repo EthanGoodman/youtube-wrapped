@@ -93,7 +93,7 @@ def make_accounts(cfg: Config):
     from .accounts.mail import Outbox
     from .accounts.store import Store
     sec = cfg.section("accounts")
-    settings = AuthSettings(base_url=str(sec.get("base_url", "http://127.0.0.1:8000")).rstrip("/"),
+    settings = AuthSettings(base_url=str(sec.get("base_url", "http://localhost:8000")).rstrip("/"),
                             secure_cookies=bool(sec.get("secure_cookies", False)))
     google = Google(secrets.get(CLIENT_ID), secrets.get(CLIENT_SECRET), settings.base_url + "/api/account/google/callback")
     return Accounts(Store(cfg.data_root / "accounts.db"), Keys.from_store(), settings,

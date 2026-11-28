@@ -109,7 +109,10 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 sent = request.query_params.get(TOKEN_PARAM)
             if not _same(sent, self.token):
                 return self._deny(401, "missing or invalid app token")
-        return self._secure(await call_next(request))
+        response = self._secure(await call_next(request))
+        if path.startswith("/api/account"):
+            response.headers["Cache-Control"] = "no-store"     # sessions, activity, 2FA codes: never cached
+        return response
 
 
 def inject_token(html: str, token: str) -> str:
