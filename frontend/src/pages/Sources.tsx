@@ -10,9 +10,8 @@ import { HubLink } from "../platform";
 import { MainNav } from "../social/parts";
 import { useHiddenApps } from "../components/shelf/hidden";
 import { shelfColors } from "../themes";
-import { shortWait } from "../components/shelf/scale";
 import { headline } from "../components/shelf/Spine";
-import { GROUPS, GUIDES, Guide, SHELF_GROUP } from "../sources/guides";
+import { GROUPS, GUIDES, Guide, REQUEST_ONLY, SHELF_GROUP } from "../sources/guides";
 
 const INK = "#1A1714";
 const PAPER = "#F4EEE3";
@@ -30,11 +29,6 @@ function every(s: number): string {
   return s >= 86400 ? `${Math.round(s / 86400)} day${s >= 172800 ? "s" : ""}` : s >= 3600 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 60)} min`;
 }
 
-function until(epochS: number): string {
-  const s = epochS - Date.now() / 1000;
-  return s < 60 ? "in under a minute" : `in ${every(s)}`;
-}
-
 function ago(iso: string | null): string {
   if (!iso) return "";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -47,12 +41,12 @@ function ago(iso: string | null): string {
 /** One entry on the page: an app that can import (a source) or one still coming (a planned platform). */
 interface Entry { id: string; name: string; group: string; source?: DataSource; planned?: PlatformSummary; platform?: PlatformSummary }
 
-function waitOf(e: Entry): string {
-  const own = GUIDES[e.id]?.wait;
-  if (own) return own;
-  const w = shortWait(e.source?.export_wait ?? e.planned?.export_wait);
-  return !w ? "" : w === "instant" ? "Ready right away" : `Takes ${w}`;
+/** The guide for an app; with no steps of its own, the connector's steps. */
+function guideFor(id: string, steps: string[]): Guide {
+  const g = GUIDES[id];
+  return g ? { ...g, steps: g.steps.length ? g.steps : steps } : { steps };
 }
+
 
 export function Sources() {
   const { hidden, show } = useHiddenApps();
@@ -75,7 +69,9 @@ export function Sources() {
 
   const byId = Object.fromEntries(platforms.map((p) => [p.id, p]));
   const entries: Entry[] = [
-    ...(q.data?.sources ?? []).map((s) => ({ id: s.id, name: s.name, group: SHELF_GROUP[s.id] ?? groupOf(s.family), source: s, platform: byId[s.id] })),
+    ...(q.data?.sources ?? []).map((s) => (REQUEST_ONLY.has(s.id) && byId[s.id]
+      ? { id: s.id, name: s.name, group: SHELF_GROUP[s.id] ?? groupOf(s.family), planned: byId[s.id], platform: byId[s.id] }
+      : { id: s.id, name: s.name, group: SHELF_GROUP[s.id] ?? groupOf(s.family), source: s, platform: byId[s.id] })),
     ...platforms.filter((p) => !p.implemented && p.shelf !== false)
       .map((p) => ({ id: p.id, name: p.name, group: SHELF_GROUP[p.id] ?? groupOf(p.family ?? ""), planned: p, platform: p })),
   ];
@@ -156,14 +152,14 @@ function groupOf(family: string): string {
 }
 
 /** On the shelf: by its source's rows, or by the shelf's own count (games keep theirs in other tables). */
-const hasData = (e: Entry) => !!(e.source?.status.has_data || (e.source && e.platform?.has_data));
+const hasData = (e: Entry) => !!(e.source?.status.has_data || e.platform?.has_data);
 
 /** An app as a book jacket: its spine color, its name, and where it stands. */
 function Jacket({ e, color, on, onPick, hidden = false }: { e: Entry; color: { bg: string; fg: string }; on: boolean; onPick: () => void; hidden?: boolean }) {
   const has = hasData(e);
-  const soon = !e.source;
+  const soon = !e.source && !has;
   const status = has && e.platform ? headline(e.platform) : has ? `${compact(e.source!.status.rows)} entries`
-    : hidden ? "Hidden from your shelf" : soon ? "Coming soon" : waitOf(e) || "Not added";
+    : hidden ? "Hidden from your shelf" : soon ? "Coming soon" : "Not added";
   return (
     <button type="button" onClick={onPick} aria-expanded={on} aria-controls={`card-${e.id}`}
             className={`shelf-focus shelf-lift group relative flex h-[200px] flex-col [container-type:inline-size] justify-between overflow-hidden p-4 text-left sm:h-[220px] ${on ? "-translate-y-2" : ""}`}
@@ -200,7 +196,7 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
   const running = s.job?.state === "running";
   const keysSet = s.secrets.every((x) => x.set);
   const refresh = () => qc.invalidateQueries({ queryKey: ["sources"] });
-  const guide: Guide = GUIDES[s.id] ?? { steps: s.export_steps };
+  const guide = guideFor(s.id, s.export_steps);
 
   async function act(fn: () => Promise<unknown>) {
     setError(null);
@@ -228,7 +224,7 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
                   ? `${num(s.status.rows)} entries · ${date(s.status.first_date)} – ${date(s.status.last_date)} · updated ${ago(s.status.built_at)}`
                   : shelf?.has_data ? `On your shelf · ${headline(shelf)}` : "Not on your shelf yet"} />
       <div className="grid gap-px lg:grid-cols-[1.15fr_1fr]" style={{ background: INK }}>
-        <HowTo guide={guide} official={s.official} />
+        <HowTo guide={guide} />
 
         <div className="flex flex-col gap-5 p-5 sm:p-7" style={{ background: PAPER }}>
           {s.sync && <SyncLine s={s} busy={running} onChange={refresh} onRun={() => run("sync")} />}
@@ -275,13 +271,13 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
 }
 
 function PlannedCard({ p, color, onClose }: { p: PlatformSummary; color: { bg: string; fg: string }; onClose: () => void }) {
-  const guide: Guide = GUIDES[p.id] ?? { steps: p.export_steps };
+  const guide = guideFor(p.id, p.export_steps);
   return (
     <article id={`card-${p.id}`} aria-label={p.name} className="mt-8 border-2" style={{ background: PAPER, color: INK, borderColor: INK }}>
       <CardHead name={p.name} color={color} onClose={onClose}
-                line="Not supported yet. Exports can take a while, so you can ask for yours now and add it when it lands." />
+                line={p.has_data ? `On your shelf · ${headline(p)}` : "Not read yet. Ask for your data now and add it once it can be read."} />
       <div className="grid gap-px lg:grid-cols-[1.15fr_1fr]" style={{ background: INK }}>
-        <HowTo guide={guide} official />
+        <HowTo guide={guide} />
         <div className="flex flex-col justify-center gap-3 p-5 sm:p-7" style={{ background: PAPER }}>
           <div className="flex min-h-[180px] flex-col items-center justify-center border-2 border-dashed p-6 text-center" style={{ borderColor: "#B9AE9C", color: "#5C5348" }}>
             <span className="font-shelf-display text-[40px] uppercase leading-none">Slot reserved</span>
@@ -315,47 +311,30 @@ function CardHead({ name, color, line, onClose }: { name: string; color: { bg: s
   );
 }
 
-function HowTo({ guide, official }: { guide: Guide; official: boolean }) {
+function HowTo({ guide }: { guide: Guide }) {
   return (
     <section className="p-5 sm:p-7" style={{ background: PAPER }} aria-label="How to get your data">
-      <h3 className="m-0 font-shelf-mono text-[12px] font-normal uppercase tracking-[0.06em]" style={{ color: "#5C5348" }}>Get your history</h3>
       {guide.link && (
         <a href={guide.link.href} target="_blank" rel="noreferrer noopener"
-           className="shelf-focus mt-4 inline-flex h-12 items-center gap-3 px-5 text-[16px] font-bold no-underline hover:opacity-90"
+           className="shelf-focus inline-flex h-12 items-center gap-3 px-5 text-[16px] font-bold no-underline hover:opacity-90"
            style={{ background: INK, color: PAPER }}>
           {guide.link.label} <span aria-hidden>↗</span>
         </a>
       )}
-      <ol className="m-0 mt-5 list-none p-0">
+      <ol className={`m-0 list-none space-y-3 p-0 ${guide.link ? "mt-6" : ""}`}>
         {guide.steps.map((step, i) => (
-          <li key={step} className="flex gap-4 border-t py-3 first:border-t-0" style={{ borderColor: "#D9CFBC" }}>
-            <span className="w-9 shrink-0 font-shelf-display text-[30px] leading-none" >{String(i + 1).padStart(2, "0")}</span>
-            <span className="pt-0.5 text-[16px] leading-snug">{step}</span>
+          <li key={step} className="flex gap-3 text-[16px] leading-snug">
+            <span className="w-5 shrink-0 pt-0.5 font-shelf-mono text-[13px]" style={{ color: "#8A8070" }}>{i + 1}</span>
+            <span>{step}</span>
           </li>
         ))}
       </ol>
-      {guide.pick && guide.pick.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="font-shelf-mono text-[12px] uppercase" style={{ color: "#5C5348" }}>Pick</span>
-          {guide.pick.map((p) => (
-            <span key={p} className="px-2.5 py-1 font-shelf-mono text-[12px] uppercase" style={{ background: MUSTARD, color: INK }}>{p}</span>
-          ))}
-        </div>
-      )}
-      {guide.heads && guide.heads.length > 0 && (
-        <div className="mt-6 border-2 p-4" style={{ borderColor: INK, background: "#FBF6EC" }}>
-          <h4 className="m-0 font-shelf-display text-[24px] font-normal uppercase leading-none">Heads up</h4>
-          <ul className="m-0 mt-2 list-none space-y-1.5 p-0">
-            {guide.heads.map((h) => (
-              <li key={h} className="flex gap-2 text-[15px] leading-snug"><span aria-hidden style={{ color: RED }}>■</span>{h}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {!official && (
-        <p className="m-0 mt-4 font-shelf-mono text-[12px] uppercase leading-relaxed" style={{ color: "#5C5348" }}>
-          This app has no download of its own, so this reads your history from its website with your sign-in.
-        </p>
+      {guide.notes?.map((n) => <p key={n} className="m-0 mt-5 text-[14px] leading-snug" style={{ color: "#5C5348" }}>{n}</p>)}
+      {guide.request && (
+        <a href={guide.request.href} target="_blank" rel="noreferrer noopener"
+           className="shelf-focus mt-5 inline-block text-[14px] font-semibold underline underline-offset-4" style={{ color: INK }}>
+          {guide.request.label} ↗
+        </a>
       )}
     </section>
   );
@@ -374,7 +353,7 @@ function DropZone({ disabled, progress, onFile, file }: { disabled: boolean; pro
         const f = e.dataTransfer.files[0];
         if (f && !disabled) onFile(f);
       }}
-      className={`flex min-h-[200px] flex-col items-center justify-center border-2 border-dashed p-6 text-center transition-colors ${disabled ? "opacity-60" : ""}`}
+      className={`flex min-h-[160px] flex-col items-center justify-center border-2 border-dashed p-6 text-center transition-colors ${disabled ? "opacity-60" : ""}`}
       style={{ borderColor: INK, background: over ? MUSTARD : "transparent" }}>
       {progress !== null ? (
         <div className="w-full max-w-xs">
@@ -409,23 +388,18 @@ function SyncLine({ s, busy, onChange, onRun }: { s: DataSource; busy: boolean; 
     onChange();
   };
   const stopped = sync.paused || sync.auto_paused;
+  const state = sync.auto_paused ? "Sync paused (it kept failing)" : sync.paused ? "Sync paused"
+    : busy ? "Syncing…" : sync.last_ok ? `Synced ${ago(new Date(sync.last_ok * 1000).toISOString())}` : `Syncs every ${every(sync.every)}`;
   return (
-    <div className="border-2 p-4" style={{ borderColor: sync.auto_paused ? RED : INK }}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="font-shelf-display text-[24px] uppercase leading-none" style={{ color: sync.auto_paused ? RED : INK }}>
-          {sync.auto_paused ? `Paused after ${sync.failures} failed syncs` : sync.paused ? "Syncing paused"
-            : busy ? "Syncing…" : `Syncs every ${every(sync.every)}`}
-        </span>
+    <div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
+        <span className="font-semibold" style={{ color: sync.auto_paused ? RED : INK }}>{state}</span>
         <span className="ml-auto flex gap-4 font-shelf-mono text-[12px] uppercase">
           {!stopped && <button type="button" onClick={onRun} disabled={busy} className="shelf-focus underline underline-offset-4 disabled:opacity-40">Sync now</button>}
           <button type="button" onClick={toggle} className="shelf-focus underline underline-offset-4">{stopped ? "Resume" : "Pause"}</button>
         </span>
       </div>
-      <p className="m-0 mt-1.5 font-shelf-mono text-[12px] uppercase" style={{ color: "#5C5348" }}>
-        {sync.last_ok && !sync.auto_paused ? `Last synced ${ago(new Date(sync.last_ok * 1000).toISOString())}` : ""}
-        {!stopped && sync.next_due ? `${sync.last_ok ? " · " : ""}next ${until(sync.next_due)}` : ""}
-      </p>
-      {sync.last_error && <p className="m-0 mt-1 text-[14px]" style={{ color: RED }}>Last error: {sync.last_error}</p>}
+      {sync.last_error && <p className="m-0 mt-1 text-[14px]" style={{ color: RED }}>{sync.last_error}</p>}
     </div>
   );
 }
@@ -451,7 +425,7 @@ function SecretRow({ sec, keychain, onChange }: { sec: DataSource["secrets"][num
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[15px] font-bold">{sec.label}</span>
         {sec.set && (
-          <span className="px-2 py-0.5 font-shelf-mono text-[11px] uppercase" style={{ background: "#2E6B63", color: PAPER }}>
+          <span title={`Kept in ${keychain}`} className="px-2 py-0.5 font-shelf-mono text-[11px] uppercase" style={{ background: "#2E6B63", color: PAPER }}>
             Saved{sec.where === "environment / .env" ? " (.env)" : ""}
           </span>
         )}
@@ -472,35 +446,44 @@ function SecretRow({ sec, keychain, onChange }: { sec: DataSource["secrets"][num
           {sec.set && <Btn type="button" onClick={() => setEditing(false)}>Cancel</Btn>}
         </form>
       )}
-      <p className="m-0 mt-2 font-shelf-mono text-[11px] uppercase" style={{ color: "#5C5348" }}>Kept in {keychain}. Never shown again.</p>
       {error && <p className="m-0 mt-1 text-[14px]" style={{ color: RED }}>{error}</p>}
     </div>
   );
 }
 
 function JobPanel({ job, onCancel }: { job: Job; onCancel: () => void }) {
+  const [open, setOpen] = useState(job.state === "failed");
   const box = useRef<HTMLPreElement>(null);
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [job.lines.length]);
+  }, [job.lines.length, open]);
   const head = {
     running: `${STEP_LABEL[job.step]}…`, done: `${STEP_LABEL[job.step]}: done`,
     failed: `${STEP_LABEL[job.step]}: didn't work`, cancelled: `${STEP_LABEL[job.step]}: cancelled`,
   }[job.state];
   const tone = job.state === "failed" ? RED : job.state === "done" ? "#2E6B63" : INK;
+  const last = job.lines[job.lines.length - 1];
   return (
-    <div className="border-2" style={{ borderColor: tone }} aria-live="polite">
-      <div className="flex items-center justify-between px-4 py-2.5" style={{ background: tone, color: PAPER }}>
-        <span className="font-shelf-display text-[24px] uppercase leading-none">{head}</span>
-        {job.state === "running" && (
-          <button type="button" onClick={onCancel} disabled={job.cancelling} className="shelf-focus font-shelf-mono text-[12px] uppercase underline underline-offset-4 disabled:opacity-50">
-            {job.cancelling ? "Stopping…" : "Cancel"}
-          </button>
-        )}
+    <div aria-live="polite">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
+        <span className="font-semibold" style={{ color: tone }}>{job.state === "done" ? "✓ " : ""}{head}</span>
+        <span className="ml-auto flex gap-4 font-shelf-mono text-[12px] uppercase">
+          {job.state === "running" && (
+            <button type="button" onClick={onCancel} disabled={job.cancelling} className="shelf-focus underline underline-offset-4 disabled:opacity-50">
+              {job.cancelling ? "Stopping…" : "Cancel"}
+            </button>
+          )}
+          {job.lines.length > 0 && (
+            <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="shelf-focus underline underline-offset-4">
+              {open ? "Hide details" : "Details"}
+            </button>
+          )}
+        </span>
       </div>
-      {job.error && <p className="m-0 whitespace-pre-line px-4 pt-3 text-[15px]" style={{ color: RED }}>{job.error}</p>}
-      {job.lines.length > 0 && (
-        <pre ref={box} className="m-0 max-h-44 overflow-auto whitespace-pre-wrap break-words px-4 py-3 font-shelf-mono text-[12px] leading-relaxed">
+      {job.error && <p className="m-0 mt-1 whitespace-pre-line text-[14px]" style={{ color: RED }}>{job.error}</p>}
+      {!open && last && job.state === "running" && <p className="m-0 mt-1 truncate font-shelf-mono text-[12px]" style={{ color: "#5C5348" }}>{last}</p>}
+      {open && job.lines.length > 0 && (
+        <pre ref={box} className="m-0 mt-2 max-h-44 overflow-auto whitespace-pre-wrap break-words border-l-2 pl-3 font-shelf-mono text-[12px] leading-relaxed" style={{ borderColor: tone }}>
           {job.lines.join("\n")}
         </pre>
       )}
