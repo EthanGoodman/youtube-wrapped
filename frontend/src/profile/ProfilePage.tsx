@@ -6,7 +6,7 @@
    The server decides what each viewer may see; the page only shows what it's sent. Your own profile is the
    editor: change things where they are and save from the bar at the bottom. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, PlatformSummary, TopResponse, appToken, csrfToken, getJson, sendJson, usePlatforms } from "../api";
 import { compact, num } from "../format";
 import { HubLink } from "../platform";
@@ -468,6 +468,8 @@ function Modal({ title, onClose, children, tall = false }: { title: string; onCl
 }
 
 interface Candidate extends Favorite { kind: Kind }
+const PAGE = 40;
+const SEARCH_ALL = 1000;         // the server's most per request
 
 /** "Rocket League®" -> "Rocket League": store trademark symbols aren't part of the name. */
 const cleanTitle = (t: string) => t.replace(/[™®©]/g, "").replace(/\s{2,}/g, " ").trim();
@@ -482,30 +484,51 @@ function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPi
   const all = usePlatforms().data ?? [];
   const combined = all.find((x) => x.id === "allgames" && x.has_data);
   const sources = !active ? [] : active.kind === "game" && combined ? [combined] : platforms.filter((x) => active.platforms.includes(x.id));
-  const q = useQuery<Candidate[]>({
-    queryKey: ["fav-candidates", active?.kind, sources.map((s) => s.id).join(",")],
+  // browsing: 40 at a time, 40 more each time you reach the bottom. Searching: everything you've played.
+  const [pages, setPages] = useState(1);
+  const searching = filter.trim().length > 0;
+  const want = searching ? SEARCH_ALL : PAGE * pages;
+  useEffect(() => { setPages(1); }, [active?.kind]);
+  const q = useQuery<{ items: Candidate[]; more: boolean }>({
+    queryKey: ["fav-candidates", active?.kind, sources.map((s) => s.id).join(","), want],
     enabled: open && sources.length > 0,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
+      let more = false;
       const lists = await Promise.all(sources.map(async (s) => {
-        const r = await getJson<TopResponse>(`/api/${active!.path}?platform=${s.id}&range=all&limit=40`);
+        const r = await getJson<TopResponse>(`/api/${active!.path}?platform=${s.id}&range=all&limit=${want}`);
+        if (r.items.length >= want) more = true;              // this app has more past what we asked for
         return r.items.map((i) => {
           const extra = i as unknown as Record<string, string | null | undefined>;
           // only songs and albums need a second line (the artist); a show or game is just itself
           const byline = active!.kind === "song" || active!.kind === "album" ? extra.artist ?? i.channel ?? null : null;
-          return { kind: active!.kind, title: cleanTitle(i.title ?? ""), subtitle: byline, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: s.id };
+          return { kind: active!.kind, title: cleanTitle(i.title ?? ""), subtitle: byline, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null,
+                   platform: s.id, time_s: i.time_s };
         });
       }));
-      // the same title from two apps (a show on Netflix and Prime Video) is listed once, at its best rank
+      // several apps make one list, ranked by time spent; the same title from two apps is listed once
       const seen = new Set<string>();
-      return lists.flat().filter((x) => {
+      const items = lists.flat().sort((a, b) => b.time_s - a.time_s).filter((x) => {
         const key = x.title.toLowerCase().replace(/[^a-z0-9]+/g, "");
         if (!x.title || seen.has(key)) return false;
         seen.add(key);
         return true;
-      });
+      }).map(({ time_s: _t, ...c }) => c);
+      return { items, more };
     },
   });
-  const shown = (q.data ?? []).filter((x) => x.title.toLowerCase().includes(filter.toLowerCase())).slice(0, 30);
+  const shown = (q.data?.items ?? []).filter((x) => x.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  const canMore = !searching && !!q.data?.more && !q.isFetching;
+  // one trip to the bottom asks for exactly one more page, however many scroll events fire
+  const asked = useRef(false);
+  useEffect(() => { asked.current = false; }, [q.data]);
+  const onScroll = (e: React.UIEvent<HTMLUListElement>) => {
+    const el = e.currentTarget;
+    if (canMore && !asked.current && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) {
+      asked.current = true;
+      setPages((n) => n + 1);
+    }
+  };
   if (!kinds.length) return null;
   return (
     <div className="relative shrink-0">
@@ -524,10 +547,11 @@ function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPi
                       style={{ borderColor: INK, background: active?.kind === k.kind ? INK : "transparent", color: active?.kind === k.kind ? PAPER : INK }}>{k.label}</button>
             ))}
           </div>
-          <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search your top ones…" aria-label="Search"
+          <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search everything you've played…" aria-label="Search"
                  className="shelf-focus mt-3 h-10 w-full border-2 px-3 text-[15px] outline-none" style={{ borderColor: INK, background: CARD }} />
-          <ul className="m-0 mt-2 min-h-0 flex-1 list-none overflow-auto p-0">
+          <ul onScroll={onScroll} className="m-0 mt-2 min-h-0 flex-1 list-none overflow-auto p-0">
             {q.isLoading && <li className="py-2 text-[14px]">Loading…</li>}
+            {!q.isLoading && searching && !q.isFetching && !shown.length && <li className="py-2 text-[14px]" style={{ color: SOFT }}>Nothing you've played matches that.</li>}
             {shown.map((x, i) => (
               <li key={`${x.platform}-${i}`}>
                 <button type="button" onClick={() => { onPick(x); setOpen(false); setFilter(""); }}
@@ -537,6 +561,11 @@ function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPi
                 </button>
               </li>
             ))}
+            {!searching && q.data?.more && (
+              <li className="py-3 text-center font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>
+                {q.isFetching ? "Loading more…" : <button type="button" onClick={() => setPages((n) => n + 1)} className="shelf-focus underline underline-offset-4">Load 40 more</button>}
+              </li>
+            )}
           </ul>
         </Modal>
       )}
