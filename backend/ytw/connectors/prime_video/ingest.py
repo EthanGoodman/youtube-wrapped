@@ -13,6 +13,10 @@ and when, but not for how long. Together:
   except episodes that are also on your own profile: those count once, from yours
 * a movie on both profiles is two watches
 
+With no profile history at all, the whole account's viewing is imported instead (everyone's, since the export
+can't say whose), with shows, seasons and episodes read from the export's own titles:
+"Episode-Show - Season 1", "Episode-Show: Season 5", "Episode, Pt. 2-Show, Season 6"; no season means a movie.
+
 Kept per playback: the title, start time and seconds watched. Nothing about devices, places or networks.
 """
 from __future__ import annotations
@@ -38,6 +42,9 @@ COUNTED = frozenset({"Full", "Feature", "Live", "LiveStreaming"})   # not traile
 SLACK_S = 600                    # a profile's watch time can be logged a little before the playback starts
 EARLIEST = 946684800             # 2000-01-01: Amazon fills unknown dates with 1970
 OWN = "your profile"
+ACCOUNT = "the account"
+_EXPORT_SEASON = re.compile(r"^(?P<left>.+?)\s*[-–:,]?\s*\bseason\s*(?P<n>\d+)\b.*$", re.I)
+_JOIN = re.compile(r"(?<=\S)-(?=\S)")         # the hyphen Amazon puts between the episode and the show (no spaces)
 
 _NORM = re.compile(r"[^a-z0-9]+")
 _SEASON = re.compile(r"^(.*?)\s*(?:[-–:,]\s*)?\b(?:season|series|staffel|temporada|saison)\s*(\d+)\b.*$", re.I)
@@ -94,6 +101,24 @@ def split_episode(title: str) -> tuple[str, int | None]:
     if not m:
         return title.strip(), None
     return (m.group(2) or "").strip() or f"Episode {m.group(1)}", int(m.group(1))
+
+
+def split_export_title(title: str) -> tuple[str, str | None, str | None, str | None]:
+    """An export title on its own -> (kind, show, season, episode).
+    'Pilot-The Boys - Season 1' -> ('episode', 'The Boys', 'Season 1', 'Pilot'); 'Dune' -> ('movie', None, None, None)."""
+    t = title.strip()
+    m = _EXPORT_SEASON.match(t)
+    if not m:
+        return "movie", None, None, None
+    left = m.group("left").strip(" -–:,")
+    joins = list(_JOIN.finditer(left))
+    if not joins:                                   # "Show - Season 2" with no episode named
+        return "episode", clean_title(left), f"Season {int(m.group('n'))}", None
+    j = joins[-1]
+    episode, show = left[:j.start()].strip(), left[j.end():].strip()
+    if not show:
+        return "episode", clean_title(left), f"Season {int(m.group('n'))}", None
+    return "episode", clean_title(show), f"Season {int(m.group('n'))}", episode or None
 
 
 def item_key(x: dict) -> str:
@@ -237,15 +262,17 @@ def ingest(conn: sqlite3.Connection, folder: Path, tz: ZoneInfo) -> dict:
     exports, histories, picks = find_files(folder)
     if not exports:
         raise FileNotFoundError(f"No Prime Video data export (with {EXPORT_CSV}) in {folder}")
-    if not histories:
-        raise FileNotFoundError(
-            f"No profile watch history in {folder}. The export covers everyone on the account; save your "
-            "profile's history from primevideo.com/settings/watch-history so only your viewing counts.")
     path, member = exports[-1]                       # newest name last; exports are complete snapshots
     with Source(path) as src:
         plays = playbacks(src.read_text(member))
-    items = profile_items(histories, picks)
-    mine, others, unknown = attribute(plays, items)
+    if histories:
+        items = profile_items(histories, picks)
+        mine, others, unknown = attribute(plays, items)
+    else:                                            # no profile history: the whole account, titles read on their own
+        mine, others, unknown = [], 0, 0
+        for p in plays:
+            kind, show, season, episode = split_export_title(p[2])
+            mine.append((p, ProfileItem(p[3], p[0], ACCOUNT, True, kind, show, season, episode, None)))
     mine.sort(key=lambda m: m[0][0])
     rows = []
     for i, ((start, secs, title, _), it) in enumerate(mine):

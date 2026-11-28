@@ -52,9 +52,10 @@ export const GUIDES: Record<string, Guide> = {
       "Choose Prime Video and submit the request.",
       "Confirm the email Amazon sends.",
       "Download the .zip from Amazon's secure link.",
-      "Drop it here with your profile's watch history (see the README).",
+      "Drop the .zip here.",
     ],
-    file: "the Amazon .zip and your profile's watch history",
+    file: "the Amazon .zip",
+    notes: ["Amazon's file covers everyone on the account, so this shows the whole account's viewing."],
   },
   spotify: {
     link: { href: "https://www.spotify.com/account/privacy/", label: "Open Spotify privacy settings" },

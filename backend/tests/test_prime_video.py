@@ -109,9 +109,26 @@ def test_needs_your_profile_to_be_clear(tmp_path):
     conn, folder = setup(tmp_path, PLAYS, {"mine.json": MINE, "family.json": OTHER})
     with pytest.raises(ValueError, match="which profile is yours"):
         pv.ingest(conn, folder, UTC)
-    conn, folder = setup(tmp_path / "b", PLAYS, {}) if (tmp_path / "b").mkdir() is None else (None, None)
-    with pytest.raises(FileNotFoundError, match="watch history"):
-        pv.ingest(conn, folder, UTC)
+
+
+def test_with_no_profile_history_the_whole_account_comes_in(tmp_path):
+    (tmp_path / "b").mkdir()
+    conn, folder = setup(tmp_path / "b", PLAYS, {})
+    r = pv.ingest(conn, folder, UTC)
+    assert r["profiles"] == 0 and r["mine"] == r["playbacks"] > 0
+    assert {row[0] for row in conn.execute("SELECT DISTINCT profile FROM views")} == {pv.ACCOUNT}
+
+
+@pytest.mark.parametrize("title, want", [
+    ("Pilot-The Boys - Season 1", ("episode", "The Boys", "Season 1", "Pilot")),
+    ("Herogasm-The Boys: Season 3", ("episode", "The Boys", "Season 3", "Herogasm")),
+    ("Bellwether, Pt. 2-Andor, Season 6", ("episode", "Andor", "Season 6", "Bellwether, Pt. 2")),
+    ("The Boys - Season 2", ("episode", "The Boys", "Season 2", None)),
+    ("Spider-Man: Homecoming", ("movie", None, None, None)),
+    ("Prisoners (2013) (With Bonus Features)", ("movie", None, None, None)),
+])
+def test_export_titles_read_on_their_own(title, want):
+    assert pv.split_export_title(title) == want
 
 
 def test_checklist_page_is_inert():

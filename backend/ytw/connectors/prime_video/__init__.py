@@ -9,10 +9,7 @@ MANIFEST = Manifest(
     "prime_video", "Prime Video", True, "prime_video", vocab("show", "shows", "title", "titles"),
     frozenset({"genres", "series"}),
     ("amazon.com/gp/privacycentral/dsar/preview.html → Request your data → Prime Video → the .zip",
-     "Your profile's history: primevideo.com/settings/watch-history → F12 → Console → paste "
-     "backend/ytw/connectors/prime_video/watch-history.js → a .json",
-     "Other profiles you watched on: save theirs the same way, then `python backend/cli.py prime-picks <file>` "
-     "and tick what you watched"),
+     "Drop the .zip here. It covers everyone on the account (Amazon doesn't say which profile watched what)"),
     "a few days to a month (the export)", issue=4, image_hosts=(("image.tmdb.org", "/t/p/"),),
     auth="file", secrets=("TMDB_TOKEN",), order=4)
 
@@ -27,10 +24,13 @@ class PrimeVideo(Connector):
             r = pv.ingest(conn, self.folder, self.cfg.tz)
         except (FileNotFoundError, ValueError) as e:
             raise ConnectorError(str(e)) from None
-        self.out(f"Prime Video: {r['file']} has {r['playbacks']:,} playbacks on the account. "
-                 f"{r['mine']:,} are yours ({r['hours']:,.0f} h) across {r['profiles']} profile histories "
-                 f"({r['picks']} with picks); {r['others']:,} were other people's, "
-                 f"{r['unknown']:,} were on profiles not saved here.")
+        if r["profiles"]:
+            self.out(f"Prime Video: {r['file']} has {r['playbacks']:,} playbacks on the account. "
+                     f"{r['mine']:,} are yours ({r['hours']:,.0f} h) across {r['profiles']} profile histories "
+                     f"({r['picks']} with picks); {r['others']:,} were other people's, "
+                     f"{r['unknown']:,} were on profiles not saved here.")
+        else:
+            self.out(f"Prime Video: {r['file']}: {r['mine']:,} playbacks on the account ({r['hours']:,.0f} h).")
         self._derive(conn)
 
     def build(self) -> None:
