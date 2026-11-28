@@ -691,7 +691,7 @@ function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>
     const pt = roadPoint(STOP_AT[j]);
     const g = ROAD_SEGS[pt.seg];
     if (g.kind === "arc") return { x: pt.x - g.side * 26, y: pt.y - 4, anchor: g.side > 0 ? "end" as const : "start" as const };
-    return pt.seg === 0 ? { x: pt.x, y: pt.y - 30, anchor: "middle" as const } : { x: pt.x, y: pt.y + 40, anchor: "middle" as const };
+    return pt.seg === 0 ? { x: pt.x, y: pt.y - 40, anchor: "middle" as const } : { x: pt.x, y: pt.y + 40, anchor: "middle" as const };
   };
   return (
     <>
