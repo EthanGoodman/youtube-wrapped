@@ -697,7 +697,7 @@ function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>
     <>
       <p className="m-0 font-shelf-display text-[44px] uppercase leading-none">{binding.name}</p>
       <p className="m-0 mt-1 text-[15px]" style={{ color: SOFT }}>{num(Math.round(total))} hours across every app</p>
-      <svg viewBox={`0 0 400 ${ROW(2) + 62}`} className="mt-3 block h-auto w-full" role="img"
+      <svg viewBox={`0 0 400 ${ROW(2) + 62}`} className="mx-auto mt-3 block h-auto w-full max-w-[500px]" role="img"
            aria-label={`${binding.name}: ${BINDINGS.map((b) => `${b.name} at ${b.from ? `${num(b.from)} hours` : "the start"}`).join(", ")}`}>
         {/* the road, the dashes still ahead, and the stretch you've covered */}
         <path d={ROAD_D} fill="none" stroke="#E6DAC3" strokeWidth={18} strokeLinecap="round" />
