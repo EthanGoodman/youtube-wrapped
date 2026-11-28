@@ -35,7 +35,7 @@ export function WhoseLine({ hasData }: { hasData: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
       <span className="font-semibold">
-        {c ? `Yours: ${c.devices.length} ${c.devices.length === 1 ? "device" : "devices"}${c.skip.length ? `, ${c.skip.length} ${c.skip.length === 1 ? "title" : "titles"} left out` : ""}`
+        {c ? `Yours: ${c.devices.length >= d.devices.length ? "all devices" : `${c.devices.length} ${c.devices.length === 1 ? "device" : "devices"}`}${c.skip.length ? `, ${c.skip.length} ${c.skip.length === 1 ? "title" : "titles"} left out` : ""}`
           : "Showing everyone on the account"}
       </span>
       <button type="button" onClick={() => setOpen(true)} className="shelf-focus ml-auto font-shelf-mono text-[12px] uppercase underline underline-offset-4">
@@ -73,11 +73,13 @@ function WhoseModal({ data, onClose }: { data: Extract<Whose, { mode: "account" 
     return () => document.removeEventListener("keydown", esc);
   }, [onClose]);
 
+  // nothing ticked means every device: not knowing is fine
+  const chosen = useMemo(() => (devices.size ? devices : new Set(data.devices.map((d) => d.key))), [devices, data.devices]);
   // step 2: what was watched on your devices, most first
   const titles = useMemo(() => data.titles
-    .map((t) => ({ ...t, mine: Object.entries(t.by_device).reduce((s, [k, v]) => s + (devices.has(k) ? v : 0), 0) }))
+    .map((t) => ({ ...t, mine: Object.entries(t.by_device).reduce((s, [k, v]) => s + (chosen.has(k) ? v : 0), 0) }))
     .filter((t) => t.mine > 0)
-    .sort((a, b) => b.mine - a.mine), [data.titles, devices]);
+    .sort((a, b) => b.mine - a.mine), [data.titles, chosen]);
   const shown = titles.filter((t) => t.name.toLowerCase().includes(filter.trim().toLowerCase()));
   const kept = titles.filter((t) => !skip.has(t.key));
 
@@ -87,7 +89,7 @@ function WhoseModal({ data, onClose }: { data: Extract<Whose, { mode: "account" 
     setBusy(true);
     setError(null);
     try {
-      await sendJson("PUT", "/api/sources/prime_video/whose", { devices: [...devices], skip: titles.filter((t) => skip.has(t.key)).map((t) => t.key) });
+      await sendJson("PUT", "/api/sources/prime_video/whose", { devices: [...chosen], skip: titles.filter((t) => skip.has(t.key)).map((t) => t.key) });
       await sendJson("POST", "/api/sources/prime_video/run/ingest");
       qc.invalidateQueries({ queryKey: ["prime-whose"] });
       qc.invalidateQueries({ queryKey: ["sources"] });
@@ -113,8 +115,8 @@ function WhoseModal({ data, onClose }: { data: Extract<Whose, { mode: "account" 
               {step === 1 ? "Which devices are yours?" : "Untick what wasn't you"}
             </h2>
             <p className="m-0 mt-1.5 text-[15px] leading-snug" style={{ color: SOFT }}>
-              {step === 1 ? "Amazon's file has everyone on the account. Pick the ones you watch on."
-                : `Everything watched on ${devices.size === 1 ? "that device" : "those devices"}. Untick other people's shows and movies.`}
+              {step === 1 ? "Amazon's file has everyone on the account. Tick the ones you watch on, or skip this if you're not sure."
+                : `Everything watched on ${!devices.size ? "the account" : devices.size === 1 ? "that device" : "those devices"}. Untick other people's shows and movies.`}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="shelf-focus h-10 w-10 shrink-0 border-2 font-shelf-display text-[24px] leading-none" style={{ borderColor: INK }}>×</button>
@@ -174,13 +176,13 @@ function WhoseModal({ data, onClose }: { data: Extract<Whose, { mode: "account" 
 
         <footer className="flex flex-wrap items-center gap-3 border-t-2 px-6 py-4" style={{ borderColor: INK }}>
           <span className="font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>
-            {step === 1 ? `${devices.size} picked` : `${kept.length} of ${titles.length} kept`}
+            {step === 1 ? (devices.size ? `${devices.size} picked` : "All devices") : `${kept.length} of ${titles.length} kept`}
           </span>
           {error && <span role="alert" className="text-[14px]" style={{ color: "#B8322A" }}>{error}</span>}
           <span className="ml-auto flex gap-2">
             {step === 2 && <button type="button" onClick={() => setStep(1)} className="shelf-focus h-11 border-2 px-4 text-[15px] font-bold" style={{ borderColor: INK }}>Back</button>}
             {step === 1
-              ? <button type="button" disabled={!devices.size} onClick={() => setStep(2)} className="shelf-focus h-11 px-6 text-[15px] font-bold disabled:opacity-40" style={{ background: INK, color: PAPER }}>Next</button>
+              ? <button type="button" onClick={() => setStep(2)} className="shelf-focus h-11 px-6 text-[15px] font-bold disabled:opacity-40" style={{ background: INK, color: PAPER }}>Next</button>
               : <button type="button" disabled={busy} onClick={save} className="shelf-focus h-11 px-6 text-[15px] font-bold disabled:opacity-50" style={{ background: MUSTARD, color: INK }}>{busy ? "Saving…" : "Save"}</button>}
           </span>
         </footer>
