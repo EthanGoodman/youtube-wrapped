@@ -72,9 +72,6 @@ body {
 
 /* ---------------------------------------------------------------- hub shelf */
 .shelf-page { animation: shelf-in 300ms ease-out; }
-/* a page's top bar stays put while you scroll; its dark backdrop runs to both edges of the window */
-.shelf-sticky { position: sticky; top: 0; z-index: 40; background: #141312;
-                box-shadow: 0 0 0 100vmax #141312; clip-path: inset(0 -100vmax); }
 @keyframes shelf-in { from { opacity: 0; } to { opacity: 1; } }
 .shelf-lift { transition: transform 150ms ease-out, border-color 150ms ease-out; }
 .shelf-lift:hover, .shelf-lift:focus-visible { transform: translateY(-8px); }

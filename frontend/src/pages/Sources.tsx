@@ -100,8 +100,8 @@ export function Sources() {
 
   return (
     <div className="min-h-screen bg-[#141312] font-shelf-sans text-[#EDE7DC]">
-      <div className="shelf-page mx-auto max-w-[1344px] px-4 pb-16 pt-3 sm:px-6 lg:px-12">
-        <header className="shelf-sticky flex flex-wrap items-center justify-between gap-4 py-5">
+      <div className="shelf-page mx-auto max-w-[1344px] px-4 pb-16 pt-8 sm:px-6 lg:px-12">
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <HubLink to="/" className="shelf-focus font-shelf-display text-[30px] uppercase leading-none tracking-[0.06em] text-[#EDE7DC] no-underline">
             My Media Shelf
           </HubLink>
@@ -224,7 +224,7 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
   const run = (step: Job["step"]) => act(() => sendJson("POST", `/api/sources/${s.id}/run/${step}`));
 
   return (
-    <article id={`card-${s.id}`} aria-label={`Add ${s.name}`} className="mt-8 scroll-mt-28 border-2" style={{ background: PAPER, color: INK, borderColor: INK }}>
+    <article id={`card-${s.id}`} aria-label={`Add ${s.name}`} className="mt-8 border-2" style={{ background: PAPER, color: INK, borderColor: INK }}>
       <CardHead name={s.name} color={color} onClose={onClose}
                 line={s.status.has_data
                   ? `${num(s.status.rows)} entries · ${date(s.status.first_date)} – ${date(s.status.last_date)} · updated ${ago(s.status.built_at)}`
@@ -279,7 +279,7 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
 function PlannedCard({ p, color, onClose }: { p: PlatformSummary; color: { bg: string; fg: string }; onClose: () => void }) {
   const guide: Guide = GUIDES[p.id] ?? { steps: p.export_steps };
   return (
-    <article id={`card-${p.id}`} aria-label={p.name} className="mt-8 scroll-mt-28 border-2" style={{ background: PAPER, color: INK, borderColor: INK }}>
+    <article id={`card-${p.id}`} aria-label={p.name} className="mt-8 border-2" style={{ background: PAPER, color: INK, borderColor: INK }}>
       <CardHead name={p.name} color={color} onClose={onClose}
                 line="Not supported yet. Exports can take a while, so you can ask for yours now and add it when it lands." />
       <div className="grid gap-px lg:grid-cols-[1.15fr_1fr]" style={{ background: INK }}>

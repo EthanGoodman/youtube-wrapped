@@ -158,8 +158,8 @@ export function Hub() {
   return (
     <div className="min-h-screen bg-[#141312] font-shelf-sans text-[#EDE7DC]"
          style={{ "--book-d": `${cameraDistance({ w: window.innerWidth, h: window.innerHeight })}px` } as React.CSSProperties}>
-      <div className={`shelf-page mx-auto max-w-[1344px] pb-8 pt-3 ${pad}`}>
-        <header className="shelf-sticky flex flex-wrap items-center justify-between gap-4 py-5">
+      <div className={`shelf-page mx-auto max-w-[1344px] pb-8 pt-8 ${pad}`}>
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <HubLink to="/" className="shelf-focus font-shelf-display text-[30px] uppercase leading-none tracking-[0.06em] text-[#EDE7DC] no-underline">
             My Media Shelf
           </HubLink>
