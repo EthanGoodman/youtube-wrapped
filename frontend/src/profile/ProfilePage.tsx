@@ -525,7 +525,7 @@ function AddFavorite({ kind, sources, onPick }: { kind: Kind; sources: string[];
   );
 }
 
-/** Pick your favorite of one kind from every app that has it: one A to Z list, each title once,
+/** Pick your favorite of one kind from every app that has it: one list, each title once (channels most watched first, the rest A to Z),
  *  40 at a time (40 more at the bottom); search covers everything. */
 function PickModal({ kind, sources, onPick, onClose }: { kind: Kind; sources: string[]; onPick: (f: Favorite) => void; onClose: () => void }) {
   const [filter, setFilter] = useState("");
@@ -537,20 +537,23 @@ function PickModal({ kind, sources, onPick, onClose }: { kind: Kind; sources: st
     queryFn: async () => {
       const lists = await Promise.all(sources.map(async (id) => {
         const res = await getJson<TopResponse>(`/api/${info.path}?platform=${id}&range=all&limit=${SEARCH_ALL}`);
-        return res.items.map((i) => {
+        // channels: skip ones you only ever watched Shorts from
+        const items = kind === "channel" ? res.items.filter((i) => !(i.count > 0 && (i.shorts ?? 0) >= i.count)) : res.items;
+        return items.map((i) => {
           const extra = i as unknown as Record<string, string | null | undefined>;
           const byline = kind === "song" || kind === "album" ? extra.artist ?? i.channel ?? null : null;
           return { kind, title: cleanTitle(i.title ?? ""), subtitle: byline, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: id, time_s: i.time_s };
         });
       }));
       const seen = new Set<string>();
-      return lists.flat().sort((a, b) => b.time_s - a.time_s).filter((x) => {     // the most-played copy of a title wins
+      const ranked = lists.flat().sort((a, b) => b.time_s - a.time_s).filter((x) => {     // the most-played copy of a title wins
         const key = x.title.toLowerCase().replace(/[^a-z0-9]+/g, "");
         if (!x.title || seen.has(key)) return false;
         seen.add(key);
         return true;
-      }).map(({ time_s: _t, ...c }) => c)
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
+      }).map(({ time_s: _t, ...c }) => c);
+      // channels: most watched first (easier to find); everything else A to Z
+      return kind === "channel" ? ranked : ranked.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
     },
   });
   const needle = filter.trim().toLowerCase();
