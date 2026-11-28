@@ -469,13 +469,19 @@ function Modal({ title, onClose, children, tall = false }: { title: string; onCl
 
 interface Candidate extends Favorite { kind: Kind }
 
+/** "Rocket League®" -> "Rocket League": store trademark symbols aren't part of the name. */
+const cleanTitle = (t: string) => t.replace(/[™®©]/g, "").replace(/\s{2,}/g, " ").trim();
+
 function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPick: (f: Favorite) => void }) {
   const [open, setOpen] = useState(false);
   const kinds = SOURCES.filter((s) => platforms.some((x) => s.platforms.includes(x.id)));
   const [kind, setKind] = useState<Kind | null>(null);
   const active = kinds.find((k) => k.kind === kind) ?? kinds[0];
   const [filter, setFilter] = useState("");
-  const sources = active ? platforms.filter((x) => active.platforms.includes(x.id)) : [];
+  // games: one list across every store (All games already matched them), so a game shows up once
+  const all = usePlatforms().data ?? [];
+  const combined = all.find((x) => x.id === "allgames" && x.has_data);
+  const sources = !active ? [] : active.kind === "game" && combined ? [combined] : platforms.filter((x) => active.platforms.includes(x.id));
   const q = useQuery<Candidate[]>({
     queryKey: ["fav-candidates", active?.kind, sources.map((s) => s.id).join(",")],
     enabled: open && sources.length > 0,
@@ -484,10 +490,19 @@ function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPi
         const r = await getJson<TopResponse>(`/api/${active!.path}?platform=${s.id}&range=all&limit=40`);
         return r.items.map((i) => {
           const extra = i as unknown as Record<string, string | null | undefined>;
-          return { kind: active!.kind, title: i.title ?? "", subtitle: extra.artist ?? i.channel ?? s.name, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: s.id };
+          // only songs and albums need a second line (the artist); a show or game is just itself
+          const byline = active!.kind === "song" || active!.kind === "album" ? extra.artist ?? i.channel ?? null : null;
+          return { kind: active!.kind, title: cleanTitle(i.title ?? ""), subtitle: byline, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: s.id };
         });
       }));
-      return lists.flat().filter((x) => x.title);
+      // the same title from two apps (a show on Netflix and Prime Video) is listed once, at its best rank
+      const seen = new Set<string>();
+      return lists.flat().filter((x) => {
+        const key = x.title.toLowerCase().replace(/[^a-z0-9]+/g, "");
+        if (!x.title || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     },
   });
   const shown = (q.data ?? []).filter((x) => x.title.toLowerCase().includes(filter.toLowerCase())).slice(0, 30);
