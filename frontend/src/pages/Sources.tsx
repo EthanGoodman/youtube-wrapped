@@ -118,19 +118,6 @@ export function Sources() {
           </p>
         </section>
 
-        <ol className="mt-10 grid list-none grid-cols-1 gap-px bg-[#5C554B] p-0 sm:grid-cols-3" aria-label="How it works">
-          {[["01", "Ask", "Request your history on the app's own site."],
-            ["02", "Wait", "Minutes for some, up to a month for others."],
-            ["03", "Drop", "Drop the file here. It stays on this computer."]].map(([n, t, d]) => (
-            <li key={n} className="flex items-baseline gap-4 bg-[#141312] py-4 pr-4 sm:py-5 sm:pl-8 sm:first:pl-0">
-              <span className="font-shelf-mono text-[13px]" style={{ color: MUSTARD }}>{n}</span>
-              <span>
-                <span className="block font-shelf-display text-[34px] uppercase leading-none">{t}</span>
-                <span className="mt-1 block text-[15px] text-[#C9C2B5]">{d}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
 
         <div className="mt-12 flex flex-wrap items-center gap-2" role="group" aria-label="Show">
           {["All", ...GROUPS].map((g) => (
@@ -239,7 +226,6 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
   return (
     <article id={`card-${s.id}`} aria-label={`Add ${s.name}`} className="mt-8 border-2" style={{ background: PAPER, color: INK, borderColor: INK }}>
       <CardHead name={s.name} color={color} onClose={onClose}
-                tags={[methodOf({ id: s.id, name: s.name, group: "", source: s }), waitOf({ id: s.id, name: s.name, group: "", source: s })].filter(Boolean)}
                 line={s.status.has_data
                   ? `${num(s.status.rows)} entries · ${date(s.status.first_date)} – ${date(s.status.last_date)} · updated ${ago(s.status.built_at)}`
                   : shelf?.has_data ? `On your shelf · ${headline(shelf)}` : "Not on your shelf yet"} />
@@ -294,7 +280,7 @@ function PlannedCard({ p, color, onClose }: { p: PlatformSummary; color: { bg: s
   const guide: Guide = GUIDES[p.id] ?? { steps: p.export_steps };
   return (
     <article id={`card-${p.id}`} aria-label={p.name} className="mt-8 border-2" style={{ background: PAPER, color: INK, borderColor: INK }}>
-      <CardHead name={p.name} color={color} onClose={onClose} tags={["Coming soon", waitOf({ id: p.id, name: p.name, group: "", planned: p })].filter(Boolean)}
+      <CardHead name={p.name} color={color} onClose={onClose}
                 line="Not supported yet. Exports can take a while, so you can ask for yours now and add it when it lands." />
       <div className="grid gap-px lg:grid-cols-[1.15fr_1fr]" style={{ background: INK }}>
         <HowTo guide={guide} official />
@@ -315,18 +301,13 @@ function PlannedCard({ p, color, onClose }: { p: PlatformSummary; color: { bg: s
   );
 }
 
-function CardHead({ name, color, tags, line, onClose }: { name: string; color: { bg: string; fg: string }; tags: string[]; line: string; onClose: () => void }) {
+function CardHead({ name, color, line, onClose }: { name: string; color: { bg: string; fg: string }; line: string; onClose: () => void }) {
   return (
     <header className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b-2 p-5 sm:px-7" style={{ borderColor: INK }}>
       <span aria-hidden className="h-14 w-4 shrink-0" style={{ background: color.bg, boxShadow: `inset 0 0 0 2px ${INK}` }} />
       <div className="min-w-0 flex-1">
         <h2 className="m-0 font-shelf-display text-[52px] font-normal uppercase leading-[0.9] sm:text-[64px]">{name}</h2>
         <p className="m-0 mt-1 font-shelf-mono text-[12px] uppercase tracking-[0.04em]" style={{ color: "#5C5348" }}>{line}</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {tags.map((t) => (
-          <span key={t} className="border-2 px-2.5 py-1 font-shelf-mono text-[12px] uppercase leading-none" style={{ borderColor: INK }}>{t}</span>
-        ))}
       </div>
       <button type="button" onClick={onClose} aria-label="Close"
               className="shelf-focus h-10 w-10 border-2 font-shelf-display text-[26px] leading-none hover:bg-[#1A1714] hover:text-[#F4EEE3]" style={{ borderColor: INK }}>
