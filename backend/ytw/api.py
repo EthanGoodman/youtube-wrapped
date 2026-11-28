@@ -83,9 +83,40 @@ class ResultCache:
 log = logging.getLogger("ytw.api")
 
 
+def make_accounts(cfg: Config):
+    """Accounts for this server: data/accounts.db, the key from the keychain, emails to data/accounts/outbox
+    until a mail provider is set up, Google sign-in if its client is saved. [accounts] in config.toml:
+    base_url (where email links point) and secure_cookies (true on https)."""
+    from .accounts.api import Accounts, AuthSettings
+    from .accounts.crypto import Keys
+    from .accounts.google import CLIENT_ID, CLIENT_SECRET, Google
+    from .accounts.mail import Outbox
+    from .accounts.store import Store
+    sec = cfg.section("accounts")
+    settings = AuthSettings(base_url=str(sec.get("base_url", "http://127.0.0.1:8000")).rstrip("/"),
+                            secure_cookies=bool(sec.get("secure_cookies", False)))
+    google = Google(secrets.get(CLIENT_ID), secrets.get(CLIENT_SECRET), settings.base_url + "/api/account/google/callback")
+    return Accounts(Store(cfg.data_root / "accounts.db"), Keys.from_store(), settings,
+                    Outbox(cfg.data_root / "accounts" / "outbox"), google=google)
+
+
+class _Lazy:
+    """Builds the real object on first attribute access."""
+
+    def __init__(self, make):
+        self._make, self._obj, self._lock = make, None, threading.Lock()
+
+    def __getattr__(self, name):
+        if self._obj is None:
+            with self._lock:
+                if self._obj is None:
+                    self._obj = self._make()
+        return getattr(self._obj, name)
+
+
 def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None = None,
                db_paths: dict[str, Path] | None = None, token: str | None = None,
-               dev: bool = False, lan: bool = False) -> FastAPI:
+               dev: bool = False, lan: bool = False, accounts=None) -> FastAPI:
     """db_path / db_paths override where a platform's database is (tests); default data/<platform>.db.
     token: the per-install app token (default: data/.app_token). dev: API docs on and no token needed
     (for the Vite dev server). lan: answer other devices on the network (token still required)."""
@@ -97,6 +128,9 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
     secrets.install_log_redaction()
     app_token = token or security.load_or_create_token(cfg.data_root / ".app_token")
     app.state.token = app_token
+    from .accounts.ratelimit import RateLimiter
+    app.state.api_limiter = RateLimiter()
+    app.add_middleware(security.RateLimitMiddleware, limiter=app.state.api_limiter)
     app.add_middleware(security.SecurityMiddleware, token=app_token, require_token=not dev, any_host=lan)
     caches: dict[str, ResultCache] = {}
     local = threading.local()
@@ -566,6 +600,11 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
     static_dir = static_dir or cfg.root / "frontend" / "dist"
 
     app.state.jobs = sources.add_routes(app, cfg, path_for, release)
+
+    from .accounts.api import router as account_router
+    # made on the first account request, not at startup: no accounts database or key until someone uses it
+    app.state.accounts = accounts or _Lazy(lambda: make_accounts(cfg))
+    app.include_router(account_router(app.state.accounts))
 
     @app.get("/api/build")
     def get_build():

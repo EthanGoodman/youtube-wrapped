@@ -23,8 +23,9 @@ TOKEN_HEADER = "X-Wrapped-Token"
 TOKEN_PARAM = "t"            # only for /api/img: <img src> can't send headers
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-# API paths that need no token: they expose nothing personal
-PUBLIC_API = frozenset({"/api/build"})
+# API paths that need no token: they expose nothing personal, or are browser navigations that can't
+# carry a header (Google sign-in sends the browser there and back; both are rate-limited and state-checked)
+PUBLIC_API = frozenset({"/api/build", "/api/account/google/start", "/api/account/google/callback"})
 
 CSP = "; ".join([
     "default-src 'self'",
@@ -115,3 +116,24 @@ def inject_token(html: str, token: str) -> str:
     """Give the app's own page the token (other sites can't read this page: no CORS, Host-checked)."""
     tag = f'<meta name="wrapped-token" content="{token}">'
     return html.replace("</head>", f"  {tag}\n  </head>", 1) if "</head>" in html else tag + html
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    """Every API request counts against its caller's budget (accounts/ratelimit.py "api": 600 a minute),
+    so no client can flood the server. Sign-in endpoints have their own, much tighter limits on top."""
+
+    def __init__(self, app, limiter):
+        super().__init__(app)
+        self.limiter = limiter
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        if request.url.path.startswith("/api/"):
+            who = request.client.host if request.client else "unknown"
+            wait = self.limiter.hit("api", who)
+            if wait:
+                r = JSONResponse({"detail": "Too many requests. Slow down a little."}, status_code=429,
+                                 headers={"Retry-After": str(int(wait) + 1)})
+                for k, v in HEADERS.items():
+                    r.headers.setdefault(k, v)
+                return r
+        return await call_next(request)

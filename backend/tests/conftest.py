@@ -20,3 +20,16 @@ def _no_token_file():
     mp.setattr(security, "load_or_create_token", lambda path: TEST_TOKEN)
     yield
     mp.undo()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_real_accounts_key():
+    """Tests never read or create the real accounts key in the OS keychain: they pass their own Keys."""
+    from ytw.accounts import crypto
+
+    def refuse(cls):
+        raise RuntimeError("tests must build Accounts with their own Keys, not the keychain")
+    mp = pytest.MonkeyPatch()
+    mp.setattr(crypto.Keys, "from_store", classmethod(refuse))
+    yield
+    mp.undo()
