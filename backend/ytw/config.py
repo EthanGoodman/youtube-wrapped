@@ -42,6 +42,11 @@ class Config:
         return self.platform_db("youtube")
 
     @property
+    def developer(self) -> bool:
+        """Developer controls on Add an app (Import again, Look up details). Off: the page looks like the real site."""
+        return bool(self.raw.get("general", {}).get("developer", False))
+
+    @property
     def social_apps(self) -> bool:
         """Social apps (Instagram, TikTok) on the shelf. Off for now: their exports have no watch time, so they
         sit outside the shelf, Add an app, profiles and Explore until there's a good way to include them."""

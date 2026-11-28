@@ -294,7 +294,7 @@ export interface DataSource {
 
 /** Every importable platform with its status; polls every second while a job runs. */
 export function useSources() {
-  return useQuery<{ keychain: string; sources: DataSource[] }, ApiError>({
+  return useQuery<{ keychain: string; developer?: boolean; sources: DataSource[] }, ApiError>({
     queryKey: ["sources"],
     queryFn: () => getJson("/api/sources"),
     staleTime: 0,

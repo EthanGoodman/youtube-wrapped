@@ -143,7 +143,7 @@ export function Sources() {
             </div>
           )}
           {current && (current.source
-            ? <SourceCard key={current.id} s={current.source} shelf={current.platform} keychain={q.data?.keychain ?? "your OS keychain"} color={colors[current.id]} onClose={() => pick(current.id)} />
+            ? <SourceCard key={current.id} s={current.source} shelf={current.platform} keychain={q.data?.keychain ?? "your OS keychain"} developer={!!q.data?.developer} color={colors[current.id]} onClose={() => pick(current.id)} />
             : <PlannedCard key={current.id} p={current.planned!} color={colors[current.id]} onClose={() => pick(current.id)} />)}
         </div>
 
@@ -193,7 +193,7 @@ function Jacket({ e, color, on, onPick, hidden = false }: { e: Entry; color: { b
 }
 
 /** The opened card for an app: how to get the data on the left, the drop slot and everything else on the right. */
-function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; shelf?: PlatformSummary; keychain: string; color: { bg: string; fg: string }; onClose: () => void }) {
+function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: DataSource; shelf?: PlatformSummary; keychain: string; developer: boolean; color: { bg: string; fg: string }; onClose: () => void }) {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -243,8 +243,8 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
             {s.can.fetch && (
               <Btn onClick={() => run("fetch")} disabled={running} primary>{s.status.has_data ? "Fetch again" : "Fetch history"}</Btn>
             )}
-            {s.can.upload && s.status.files > 0 && <Btn onClick={() => run("ingest")} disabled={running}>Import again</Btn>}
-            {s.can.enrich && s.status.has_data && (
+            {developer && s.can.upload && s.status.files > 0 && <Btn onClick={() => run("ingest")} disabled={running}>Import again</Btn>}
+            {developer && s.can.enrich && s.status.has_data && (
               <Btn onClick={() => run("enrich")} disabled={running || !keysSet}
                    title={keysSet ? "Posters, runtimes and genres from public sources" : "Save the key first"}>Look up details</Btn>
             )}

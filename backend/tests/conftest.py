@@ -33,6 +33,16 @@ def _social_apps_on():
 
 
 @pytest.fixture(autouse=True, scope="session")
+def _no_auto_details():
+    """Imports in tests never go on to look up details online (no network in tests)."""
+    from ytw import sources
+    mp = pytest.MonkeyPatch()
+    mp.setattr(sources, "AUTO_DETAILS_AFTER", frozenset())
+    yield
+    mp.undo()
+
+
+@pytest.fixture(autouse=True, scope="session")
 def _no_real_accounts_key():
     """Tests never read or create the real accounts key in the OS keychain: they pass their own Keys."""
     from ytw.accounts import crypto

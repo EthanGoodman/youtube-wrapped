@@ -68,6 +68,9 @@ class Job:
                 "cancelling": self.cancel.is_set() and self.state == "running"}
 
 
+AUTO_DETAILS_AFTER = frozenset({"ingest", "fetch"})
+
+
 class Busy(Exception):
     pass
 
@@ -100,6 +103,13 @@ class JobRunner:
             if before:
                 before(c)
             getattr(c, job.step)()
+            if job.step in AUTO_DETAILS_AFTER and _overrides(cls, "enrich"):
+                # details (posters, runtimes, genres) right after the data arrives; an import still counts
+                # if the lookup can't run (no site key, a service down)
+                try:
+                    c.enrich()
+                except (ConnectorError, ImportRejected) as e:
+                    job.log(f"Details weren't looked up: {str(e).strip()}")
             job.state = "done"
         except Cancelled:
             job.state = "cancelled"
@@ -195,7 +205,7 @@ def add_routes(app: FastAPI, cfg: Config, path_for: Callable[[str], Path], relea
     @app.get("/api/sources")
     def list_sources():
         keychain = "your OS keychain" if secrets.store().kr else "a private file in data/ (no OS keychain found)"
-        return {"keychain": keychain,
+        return {"keychain": keychain, "developer": cfg.developer,
                 "sources": [describe(cls) for cls in sorted(platforms.CONNECTORS.values(), key=lambda c: c.manifest.order)
                             if cfg.listed(cls.manifest)]}
 
