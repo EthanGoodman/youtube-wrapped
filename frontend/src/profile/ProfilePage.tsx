@@ -154,6 +154,7 @@ function OwnProfile({ p }: { p: Profile }) {
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const [avatar, setAvatar] = useState(p.avatar);
   const dirty = JSON.stringify(d) !== JSON.stringify(saved);
+  const barShown = dirty || busy || !!note?.error;
 
   useEffect(() => {
     if (!dirty) return;
@@ -205,16 +206,24 @@ function OwnProfile({ p }: { p: Profile }) {
     favorites: d.favorites, apps, years,
   };
   return (
-    <div className="pb-24">
+    <div className={barShown ? "pb-24" : ""}>
       <Shelf p={view} edit={{ d, setD, mine, apps, upload }} />
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t-[3px] pb-[env(safe-area-inset-bottom)]" style={{ background: INK, borderColor: MUSTARD }}>
+      {/* only there while there's something to save (or a save that failed); slides away once it's saved or undone */}
+      <div aria-hidden={!barShown}
+           className="fixed inset-x-0 bottom-0 z-40 border-t-[3px] pb-[env(safe-area-inset-bottom)] motion-reduce:!transition-none"
+           style={{
+             background: INK, borderColor: MUSTARD, transform: barShown ? "translateY(0)" : "translateY(110%)",
+             // hidden bars can't be tabbed into; visibility flips after the slide-out finishes
+             visibility: barShown ? "visible" : "hidden",
+             transition: barShown ? "transform 200ms ease-out" : "transform 200ms ease-in, visibility 0s linear 200ms",
+           }}>
         <div className="mx-auto flex max-w-[1344px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-12">
-          <span role="status" className="font-shelf-mono text-[13px] uppercase" style={{ color: note?.error ? "#F08A7E" : dirty ? MUSTARD : MUTED }}>
-            {note?.error ? note.text : dirty ? "Unsaved changes" : note?.text ?? "Everything's saved"}
+          <span role="status" className="font-shelf-mono text-[13px] uppercase" style={{ color: note?.error ? "#F08A7E" : MUSTARD }}>
+            {note?.error ? note.text : "Unsaved changes"}
           </span>
           <div className="flex gap-2">
-            <button type="button" disabled={!dirty || busy} onClick={() => { setD(saved); setNote(null); }}
-                    className="shelf-focus h-11 border-2 px-4 text-[15px] font-bold disabled:opacity-40" style={{ borderColor: CREAM, color: CREAM }}>Discard</button>
+            <button type="button" disabled={busy} onClick={() => { setD(saved); setNote(null); }}
+                    className="shelf-focus h-11 border-2 px-4 text-[15px] font-bold disabled:opacity-40" style={{ borderColor: CREAM, color: CREAM }}>{dirty ? "Discard" : "OK"}</button>
             <button type="button" disabled={!dirty || busy} onClick={save}
                     className="shelf-focus h-11 px-6 text-[15px] font-bold disabled:opacity-40" style={{ background: MUSTARD, color: INK }}>{busy ? "Saving…" : "Save"}</button>
           </div>
