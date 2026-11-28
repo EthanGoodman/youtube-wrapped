@@ -272,9 +272,9 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
 
   return (
     <>
+      <TopStrip />
       {/* ---------------- the bookcase ---------------- */}
       <div style={{ background: NIGHT, color: CREAM }}>
-        <TopStrip dark />
         <div className="mx-auto max-w-[1344px] px-4 pb-10 sm:px-6 lg:px-12">
           <Identity p={p} binding={binding} total={total} edit={edit} />
 
@@ -352,9 +352,9 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
   );
 }
 
-function TopStrip({ dark = false }: { dark?: boolean }) {
+function TopStrip() {
   return (
-    <div style={{ background: dark ? "transparent" : NIGHT }}>
+    <div className="sticky top-0 z-40" style={{ background: NIGHT }}>
       <div className="mx-auto flex max-w-[1344px] items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-12">
         <HubLink to="/" className="shelf-focus font-shelf-display text-[26px] uppercase leading-none tracking-[0.06em] no-underline" style={{ color: CREAM }}>My Media Shelf</HubLink>
         <HubLink to="/" className="shelf-focus text-[15px] font-medium underline underline-offset-4" style={{ color: CREAM }}>Back to the shelf</HubLink>

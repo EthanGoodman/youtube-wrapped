@@ -120,7 +120,7 @@ export function TopBar() {
   const tabs = nav.tabs.filter(([, , , cap]) => has(cap));
   const more = nav.more.filter(([, , cap]) => has(cap));
   return (
-    <header style={{ background: OV.ink, color: OV.paper }}>
+    <header className="relative z-40 lg:sticky lg:top-0" style={{ background: OV.ink, color: OV.paper }}>
       <div className="mx-auto flex min-h-16 max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-8 lg:h-16 lg:flex-nowrap lg:py-0">
         <HubLink to="/" className="inline-flex min-h-11 items-center font-shelf-mono text-[13px] hover:underline">‹ Shelf</HubLink>
         <span className="font-ov-display text-[26px] font-extrabold tracking-[-0.02em]">{meta?.platform.name ?? "YouTube"}</span>
