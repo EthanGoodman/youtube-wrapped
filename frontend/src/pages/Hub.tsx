@@ -16,7 +16,7 @@ import { SHELF_MAX_H, fitShelf, shelfHeight, slotHeight, spineSize, waitRank } f
 import { OthersSpine } from "../components/shelf/Others";
 import { MoreSlot } from "../components/shelf/MoreSlot";
 import { useMe } from "../account/AccountPages";
-import { UserMenu } from "../profile/ProfilePage";
+import { MainNav } from "../social/parts";
 import { MAGAZINE_W, MagazineStack } from "../components/shelf/Magazines";
 import { cameraDistance, tiltFromHeight } from "../components/shelf/book3d/timeline";
 
@@ -163,10 +163,7 @@ export function Hub() {
           <HubLink to="/" className="shelf-focus font-shelf-display text-[30px] uppercase leading-none tracking-[0.06em] text-[#EDE7DC] no-underline">
             My Media Shelf
           </HubLink>
-          <nav aria-label="Main" className="flex gap-6 text-[15px] font-medium">
-            <HubLink to="/sources" className="shelf-focus text-[#EDE7DC] underline underline-offset-4">Add an app</HubLink>
-            <UserMenu />
-          </nav>
+          <MainNav shelf={false} />
         </header>
 
         <section className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6" style={{ marginTop: phone ? 40 : "clamp(24px, 6vh, 64px)" }}>

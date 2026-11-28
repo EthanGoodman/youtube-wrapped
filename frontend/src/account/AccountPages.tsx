@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, getJson, sendJson } from "../api";
 import { HubLink } from "../platform";
+import { MainNav } from "../social/parts";
 
 const INK = "#1A1714";
 const PAPER = "#F4EEE3";
@@ -38,7 +39,7 @@ function Frame({ title, children, wide = false }: { title: string; children: Rea
           <HubLink to="/" className="shelf-focus font-shelf-display text-[30px] uppercase leading-none tracking-[0.06em] text-[#EDE7DC] no-underline">
             My Media Shelf
           </HubLink>
-          <HubLink to="/" className="shelf-focus text-[15px] font-medium text-[#EDE7DC] underline underline-offset-4">Back to the shelf</HubLink>
+          <MainNav />
         </header>
         <h1 className="m-0 mt-10 font-shelf-display font-normal uppercase leading-[0.85] sm:mt-14" style={{ fontSize: "clamp(56px, min(9vw, 14vh), 120px)" }}>
           {title}
@@ -367,6 +368,7 @@ const when = (s: number) => new Date(s * 1000).toLocaleString(undefined, { dateS
 const SECTIONS = [
   { id: "account", label: "Account" },
   { id: "security", label: "Sign-in & security" },
+  { id: "privacy", label: "Privacy" },
   { id: "devices", label: "Devices" },
   { id: "activity", label: "Activity" },
   { id: "data", label: "Your data" },
@@ -422,6 +424,7 @@ export function AccountPage() {
               {u.has_password && <TwoFactorCard u={u} onDone={refresh} />}
             </>
           )}
+          {section === "privacy" && <PrivacyCard />}
           {section === "devices" && <DevicesCard onDone={async () => { await refresh(); navigate("/login"); }} />}
           {section === "activity" && <ActivityCard />}
           {section === "data" && <DataCard />}
@@ -551,6 +554,60 @@ function TwoFactorCard({ u, onDone }: { u: Me; onDone: () => void }) {
       <Note text={a.msg?.text ?? null} error={a.msg?.error} />
       {reauth && <Reauth u={u} onDone={() => { setReauth(false); }} />}
     </Paper>
+  );
+}
+
+/** Who can find you, and who you've blocked. */
+function PrivacyCard() {
+  const qc = useQueryClient();
+  const a = useAction();
+  const settings = useQuery<{ discoverable: boolean; leaderboard_public: boolean }, ApiError>({ queryKey: ["social-settings"], queryFn: () => getJson("/api/profile/social") });
+  const blocks = useQuery<{ blocked: { username: string }[] }, ApiError>({ queryKey: ["blocks"], queryFn: () => getJson("/api/blocks") });
+  const s = settings.data;
+  const set = (change: Partial<{ discoverable: boolean; leaderboard_public: boolean }>) => s && a.run(async () => {
+    const next = await sendJson<{ discoverable: boolean; leaderboard_public: boolean }>("PUT", "/api/profile/social", { ...s, ...change });
+    qc.setQueryData(["social-settings"], next);
+    qc.invalidateQueries({ queryKey: ["leaderboard"] });
+  });
+  const unblock = (name: string) => a.run(async () => {
+    await sendJson("DELETE", `/api/blocks/${encodeURIComponent(name)}`);
+    qc.invalidateQueries({ queryKey: ["blocks"] });
+  });
+  const row = (on: boolean, label: string, hint: string, flip: () => void) => (
+    <li className="flex items-start justify-between gap-6 border-t py-4 first:border-t-0" style={{ borderColor: "#D9CFBC" }}>
+      <span><span className="block text-[17px] font-bold">{label}</span><span className="mt-0.5 block text-[15px]" style={{ color: SOFT }}>{hint}</span></span>
+      <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={a.busy} onClick={flip}
+              className="shelf-focus relative mt-1 h-7 w-[52px] shrink-0 rounded-full border-2 transition-colors disabled:opacity-50" style={{ borderColor: INK, background: on ? "#2E6B63" : "#D9CFBC" }}>
+        <span className="absolute top-[3px] h-[18px] w-[18px] rounded-full transition-[left] duration-150" style={{ background: PAPER, left: on ? 28 : 3, outline: `2px solid ${INK}` }} />
+      </button>
+    </li>
+  );
+  return (
+    <>
+      <Paper title="Who can find you">
+        {!s ? <p className="m-0">Loading…</p> : (
+          <ul className="m-0 list-none p-0">
+            {row(s.discoverable, "Show me in Explore", "People can find you in search, taste matches and new shelves. Your friends can always find you.", () => set({ discoverable: !s.discoverable }))}
+            {row(s.leaderboard_public, "Show me on the Everyone leaderboard", "Your hours can rank against anyone who also turned this on. Private accounts never show.", () => set({ leaderboard_public: !s.leaderboard_public }))}
+          </ul>
+        )}
+        <Note text={a.msg?.text ?? null} error={a.msg?.error} />
+      </Paper>
+      <Paper title="Blocked">
+        {!blocks.data ? <p className="m-0">Loading…</p> : !blocks.data.blocked.length ? (
+          <p className="m-0 text-[16px]" style={{ color: SOFT }}>You haven't blocked anyone.</p>
+        ) : (
+          <ul className="m-0 list-none p-0">
+            {blocks.data.blocked.map((b) => (
+              <li key={b.username} className="flex items-center justify-between gap-4 border-t py-3 first:border-t-0" style={{ borderColor: "#D9CFBC" }}>
+                <span className="font-bold">@{b.username}</span>
+                <Btn onClick={() => unblock(b.username)}>Unblock</Btn>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Paper>
+    </>
   );
 }
 

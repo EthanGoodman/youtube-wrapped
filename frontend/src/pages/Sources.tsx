@@ -7,6 +7,7 @@ import { useSearchParams } from "react-router-dom";
 import { ApiError, DataSource, Job, PlatformSummary, sendJson, uploadFile, usePlatforms, useSources } from "../api";
 import { compact, date, num } from "../format";
 import { HubLink } from "../platform";
+import { MainNav } from "../social/parts";
 import { shelfColors } from "../themes";
 import { shortWait } from "../components/shelf/scale";
 import { headline } from "../components/shelf/Spine";
@@ -98,7 +99,7 @@ export function Sources() {
           <HubLink to="/" className="shelf-focus font-shelf-display text-[30px] uppercase leading-none tracking-[0.06em] text-[#EDE7DC] no-underline">
             My Media Shelf
           </HubLink>
-          <HubLink to="/" className="shelf-focus text-[15px] font-medium text-[#EDE7DC] underline underline-offset-4">Back to the shelf</HubLink>
+          <MainNav />
         </header>
 
         <section className="mt-10 flex flex-wrap items-end justify-between gap-x-12 gap-y-6 sm:mt-14">

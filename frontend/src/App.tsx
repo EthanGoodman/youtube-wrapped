@@ -7,6 +7,7 @@ import { Sources } from "./pages/Sources";
 import { ProfilePage, isProfilePath } from "./profile/ProfilePage";
 import { AccountPage, ForgotPage, LoginPage, ResetPage, SignupPage, VerifyPage, WelcomePage } from "./account/AccountPages";
 import { WrappedPage } from "./wrapped/Wrapped";
+import { ExplorePage, FriendsPage } from "./social/pages";
 import { OverviewPage } from "./overview/OverviewPage";
 import { ShowsOverviewPage } from "./overview/ShowsOverviewPage";
 import { MusicOverviewPage } from "./overview/MusicOverviewPage";
@@ -60,6 +61,8 @@ export function App() {
         <Route path="/reset" element={<HubPage page={<ResetPage />} />} />
         <Route path="/account" element={<HubPage page={<AccountPage />} />} />
         <Route path="/welcome" element={<HubPage page={<WelcomePage />} />} />
+        <Route path="/explore" element={<HubPage page={<ExplorePage />} />} />
+        <Route path="/friends" element={<HubPage page={<FriendsPage />} />} />
         <Route path="/:platform/*" element={<PlatformOrProfile />} />
       </Routes>
     </>

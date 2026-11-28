@@ -11,17 +11,9 @@ import { compact, num } from "../format";
 import { HubLink } from "../platform";
 import { shelfColors } from "../themes";
 import { useMe } from "../account/AccountPages";
-
-const INK = "#1A1714";
-const NIGHT = "#141312";
-const CREAM = "#EDE7DC";
-const PAPER = "#F4EEE3";
-const CARD = "#FBF6EC";
-const SOFT = "#5C5348";
-const MUTED = "#A39B8D";
-const MUSTARD = "#E2A93B";
-const RED = "#B8322A";
-const TEAL = "#2E6B63";
+import { Avatar, BINDINGS, CARD, CREAM, INK, MUSTARD, MUTED, NIGHT, PAPER, RED, SOFT, TEAL, bindingOf } from "./kit";
+import { MainNav, RelationButton, TasteBand, TasteCard } from "../social/parts";
+import { Match, Relationship, collectTaste } from "../social/social";
 
 type Vis = "public" | "friends" | "private";
 type Kind = "show" | "movie" | "game" | "song" | "album" | "artist" | "channel";
@@ -32,6 +24,7 @@ interface Profile {
   username: string; display_name: string | null; bio: string | null; avatar: string | null; account_private: boolean;
   is_owner: boolean; banner: ProfileApp[]; favorites: Favorite[] | null; apps: ProfileApp[] | null; years: YearRow[] | null;
   visibility?: Record<string, Vis>; banner_apps?: string[];
+  relationship?: Relationship; friend_count?: number; mutual_count?: number; match?: Match | null; friends_only_apps?: number;
 }
 
 /** One favorite per kind (your favorite game, show, song…), picked from every app that has that kind. */
@@ -52,21 +45,6 @@ function sourcesFor(kind: Kind, platforms: PlatformSummary[]): string[] {
   return kind === "game" && ids.includes("allgames") ? ["allgames"] : ids.filter((id) => id !== "allgames");
 }
 const VIS_LABEL: Record<Vis, string> = { public: "Everyone", friends: "Friends", private: "Only me" };
-
-/** How big your collection is, from lifetime hours: exact thresholds, so it only ever says what's true. */
-const BINDINGS = [
-  { name: "Shelf", from: 0, plank: "#CFC3AE", edge: "#A89C86", fg: INK },
-  { name: "Bookcase", from: 500, plank: "#8C2F2B", edge: "#5E1C19", fg: CREAM },
-  { name: "Study", from: 2500, plank: "#2F6B5E", edge: "#1C443B", fg: CREAM },
-  { name: "Library", from: 10000, plank: "#6B3F22", edge: "#3E2312", fg: CREAM },
-  { name: "Archive", from: 25000, plank: "#C9A227", edge: "#8E6F12", fg: INK },
-  { name: "Citadel", from: 50000, plank: "#4B3B6B", edge: "#2E2343", fg: CREAM },
-  { name: "Alexandria", from: 100000, plank: "#1F3F73", edge: "#122649", fg: "#E9C46A" },
-];
-const bindingOf = (hours: number) => {
-  const i = BINDINGS.reduce((acc, b, j) => (hours >= b.from ? j : acc), 0);
-  return { ...BINDINGS[i], next: BINDINGS[i + 1] ?? null };
-};
 
 function useProfile(username: string) {
   return useQuery<Profile, ApiError>({ queryKey: ["profile", username], queryFn: () => getJson(`/api/profiles/${encodeURIComponent(username)}`), retry: false });
@@ -225,6 +203,18 @@ function OwnProfile({ p }: { p: Profile }) {
     else { setAvatar(body.avatar); qc.invalidateQueries({ queryKey: ["profile"] }); }
   }
 
+  const synced = useRef(false);
+  useEffect(() => {
+    if (synced.current || !platforms.length || !yearsQ.isSuccess) return;
+    synced.current = true;
+    (async () => {
+      try {
+        await sendJson("PUT", "/api/profile/apps", { apps: shelf, years });
+        await sendJson("PUT", "/api/profile/taste", { kinds: await collectTaste(platforms) });
+      } catch { /* the next visit tries again */ }
+    })();
+  }, [platforms, yearsQ.isSuccess]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const view: Profile = {
     ...p, avatar, display_name: d.display_name || null, bio: d.bio || null, account_private: d.account_private,
     banner: d.banner_apps.map((id) => apps.find((a) => a.id === id)).filter((a): a is ProfileApp => !!a),
@@ -271,21 +261,20 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
   const vis = (key: string): Vis => edit?.d.visibility[key] ?? "public";
   const setVis = (key: string, v: Vis) => edit && edit.setD({ ...edit.d, visibility: { ...edit.d.visibility, [key]: v } });
   const hiddenAll = !edit && p.favorites === null && p.apps === null && p.years === null;
+  const locked = hiddenAll && p.account_private && p.relationship !== "friends";
   const showTop = (p.favorites?.length ?? 0) > 0 || !!edit;
+  const name = p.display_name || p.username;
+  // someone you're not friends with yet: what you share comes first, big
+  const band = !edit && p.relationship !== "friends" && p.relationship !== "self" && !locked && p.match ? <TasteBand name={name} m={p.match} /> : null;
 
-  return (
+  const shelves = (
     <>
-      {/* ---------------- the bookcase ---------------- */}
-      <div style={{ background: NIGHT, color: CREAM }}>
-        <TopStrip dark />
-        <div className="mx-auto max-w-[1344px] px-4 pb-10 sm:px-6 lg:px-12">
-          <Identity p={p} binding={binding} total={total} edit={edit} />
-
-          {hiddenAll && (
+          {hiddenAll && !locked && (
             <p className="mt-10 inline-block border-2 px-5 py-4 text-[17px]" style={{ borderColor: MUSTARD, color: CREAM }}>
-              {p.account_private ? "This account is private." : "Nothing on this shelf is shared with you yet."}
+              Nothing on this shelf is shared with you yet.
             </p>
           )}
+          {locked && <LockedShelf name={name} />}
 
           {showTop && p.favorites !== null && (
             <ShelfRow label="Top shelf" binding={binding} wrap control={edit && <VisPicker dark value={vis("favorites")} onChange={(v) => setVis("favorites", v)} label="Who sees your top shelf" />}>
@@ -313,8 +302,27 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
               {trophies.map((t) => <Medal key={t.id} t={t} />)}
             </ShelfRow>
           )}
+    </>
+  );
+
+  return (
+    <>
+      {/* ---------------- the bookcase ---------------- */}
+      <div style={{ background: NIGHT, color: CREAM }}>
+        <TopStrip dark />
+        <div className={`mx-auto max-w-[1344px] px-4 sm:px-6 lg:px-12 ${band ? "pb-8" : "pb-10"}`}>
+          <Identity p={p} binding={binding} total={total} edit={edit} />
+          {!band && shelves}
         </div>
       </div>
+      {band && (
+        <>
+          {band}
+          <div style={{ background: NIGHT, color: CREAM }}>
+            <div className="mx-auto flow-root max-w-[1344px] px-4 pb-10 sm:px-6 lg:px-12">{shelves}</div>
+          </div>
+        </>
+      )}
 
       {/* ---------------- the library cards ---------------- */}
       <div className="mx-auto max-w-[1344px] px-4 pb-16 pt-10 sm:px-6 lg:px-12">
@@ -322,11 +330,11 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
           {p.apps !== null && apps.length > 0 && (
             <div className="flex flex-col gap-6">
               <LibraryCard title="Collection size" stripe={binding.plank}>
-                <BindingCard binding={binding} total={total} />
+                <BindingCard binding={binding} total={total} pin={edit ? "YOU" : "HERE"} />
               </LibraryCard>
               <LibraryCard title="Collection sharing" stripe={TEAL}
                            control={edit && <VisPicker value={vis("apps")} onChange={(v) => setVis("apps", v)} label="Who sees your apps" />}>
-                <AppsRecord apps={apps} edit={edit} vis={vis} setVis={setVis} />
+                <AppsRecord apps={apps} edit={edit} vis={vis} setVis={setVis} friendsOnly={p.friends_only_apps ?? 0} />
               </LibraryCard>
             </div>
           )}
@@ -345,6 +353,11 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
             )}
           </div>
         </div>
+        {!edit && p.relationship === "friends" && p.match && (
+          <div className="mt-6">
+            <LibraryCard title={`You and ${name}`} stripe={MUSTARD}><TasteCard name={name} m={p.match} /></LibraryCard>
+          </div>
+        )}
         {edit && !edit.mine.length && (
           <HubLink to="/sources" className="shelf-focus mt-6 inline-flex h-12 items-center px-6 text-[16px] font-bold no-underline" style={{ background: INK, color: PAPER }}>
             + Add an app to fill your shelf
@@ -360,9 +373,34 @@ function TopStrip({ dark = false }: { dark?: boolean }) {
     <div style={{ background: dark ? "transparent" : NIGHT }}>
       <div className="mx-auto flex max-w-[1344px] items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-12">
         <HubLink to="/" className="shelf-focus font-shelf-display text-[26px] uppercase leading-none tracking-[0.06em] no-underline" style={{ color: CREAM }}>My Media Shelf</HubLink>
-        <HubLink to="/" className="shelf-focus text-[15px] font-medium underline underline-offset-4" style={{ color: CREAM }}>Back to the shelf</HubLink>
+        <MainNav />
       </div>
     </div>
+  );
+}
+
+/** A private account you're not friends with: a stand-in shelf, blurred, with the lock over it. */
+function LockedShelf({ name }: { name: string }) {
+  const covers = ["#E07B2C", "#3E6E8E", "#2A4FA0", "#2E6B63", "#7A5C99", "#A8366B"];
+  return (
+    <section className="relative mt-10 overflow-hidden">
+      <div aria-hidden className="pointer-events-none select-none opacity-85 blur-[14px]">
+        <div className="flex items-end gap-3">
+          {covers.map((c, i) => <span key={c} className={`w-[118px] shrink-0 ${i < 3 ? "aspect-[2/3]" : "aspect-square"}`} style={{ background: c }} />)}
+        </div>
+        <div className="h-3" style={{ background: "#6B3F22" }} />
+        <div className="mt-8 flex gap-4">
+          {["#E2A93B", "#2A4FA0", "#3F8F5F", "#B8322A", "#E07B2C"].map((c) => <span key={c} className="h-[70px] w-[70px] rounded-full" style={{ background: c }} />)}
+        </div>
+      </div>
+      <div className="absolute inset-0 flex flex-col items-center justify-center px-4 text-center" style={{ background: "rgba(20,19,18,0.35)" }}>
+        <span aria-hidden className="flex h-[72px] w-[72px] items-center justify-center rounded-full border-[3px]" style={{ borderColor: CREAM, background: "rgba(20,19,18,0.6)" }}>
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke={CREAM} strokeWidth="2"><rect x="5" y="11" width="14" height="10" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+        </span>
+        <h2 className="m-0 mt-4 font-shelf-display text-[48px] font-normal uppercase leading-none" style={{ color: CREAM }}>This account is private</h2>
+        <p className="m-0 mt-2 text-[17px]" style={{ color: CREAM }}>Add {name} as a friend to see their shelf.</p>
+      </div>
+    </section>
   );
 }
 
@@ -407,6 +445,12 @@ function Identity({ p, binding, total, edit }: { p: Profile; binding: ReturnType
               <span style={{ color: edit.d.account_private ? CREAM : MUTED }}>Private</span>
             </button>
           ) : p.account_private && <span style={{ color: MUTED }}>· private account</span>}
+          {p.relationship === "friends" && p.match && <span className="border px-2 py-0.5" style={{ borderColor: MUSTARD, color: MUSTARD }}>{p.match.percent}% taste match</span>}
+          {p.friend_count != null && (
+            p.is_owner
+              ? <HubLink to="/friends" className="shelf-focus underline underline-offset-4" style={{ color: MUTED }}>· {p.friend_count} {p.friend_count === 1 ? "friend" : "friends"}</HubLink>
+              : <span style={{ color: MUTED }}>· {p.friend_count} {p.friend_count === 1 ? "friend" : "friends"}{p.mutual_count ? ` · ${p.mutual_count} mutual` : ""}</span>
+          )}
         </div>
         {edit ? (
           <textarea value={edit.d.bio} maxLength={280} rows={2} placeholder="Say something about what you watch, play and listen to…" aria-label="Bio"
@@ -415,18 +459,8 @@ function Identity({ p, binding, total, edit }: { p: Profile; binding: ReturnType
                     style={{ color: "#C9C2B5" }} />
         ) : p.bio && <p className="m-0 mt-3 max-w-2xl whitespace-pre-line text-[18px] leading-snug" style={{ color: "#C9C2B5" }}>{p.bio}</p>}
       </div>
+      {!edit && p.relationship && p.relationship !== "self" && <RelationButton username={p.username} relationship={p.relationship} dark />}
     </section>
-  );
-}
-
-function Avatar({ p, size = 132 }: { p: Pick<Profile, "avatar" | "username" | "display_name">; size?: number }) {
-  return p.avatar ? (
-    <img src={p.avatar} alt="" className="block shrink-0 rounded-full border-[3px] object-cover" style={{ width: size, height: size, borderColor: MUSTARD, background: CARD }} />
-  ) : (
-    <span aria-hidden className="flex shrink-0 items-center justify-center rounded-full border-[3px] font-shelf-display uppercase"
-          style={{ width: size, height: size, borderColor: CREAM, background: MUSTARD, color: INK, fontSize: size * 0.45 }}>
-      {(p.display_name || p.username).charAt(0)}
-    </span>
   );
 }
 
@@ -621,7 +655,7 @@ function LibraryCard({ title, stripe, control, children }: { title: string; stri
 }
 
 /** Your apps as rows on a library card: name, number, since when; a date stamp for the first year. */
-function AppsRecord({ apps, edit, vis, setVis }: { apps: ProfileApp[]; edit?: Edit; vis: (k: string) => Vis; setVis: (k: string, v: Vis) => void }) {
+function AppsRecord({ apps, edit, vis, setVis, friendsOnly = 0 }: { apps: ProfileApp[]; edit?: Edit; vis: (k: string) => Vis; setVis: (k: string, v: Vis) => void; friendsOnly?: number }) {
   const colors = shelfColors(apps.map((a) => a.id));
   const sorted = [...apps].sort((a, b) => (b.hours ?? -1) - (a.hours ?? -1));
   return (
@@ -637,6 +671,12 @@ function AppsRecord({ apps, edit, vis, setVis }: { apps: ProfileApp[]; edit?: Ed
           {edit && <div className="basis-full sm:basis-auto"><VisPicker value={vis(`app:${a.id}`)} onChange={(v) => setVis(`app:${a.id}`, v)} label={`Who sees ${a.name}`} small /></div>}
         </li>
       ))}
+      {friendsOnly > 0 && (
+        <li className="flex items-center gap-3 border-t py-3 text-[15px]" style={{ borderColor: "#D9CFBC", color: SOFT }}>
+          <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={SOFT} strokeWidth="2.2"><rect x="5" y="11" width="14" height="10" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          {friendsOnly} more {friendsOnly === 1 ? "app" : "apps"} shared with friends only
+        </li>
+      )}
     </ul>
   );
 }
@@ -683,7 +723,7 @@ const STOP_AT = [
 
 /** Collection size as a road trip: each size is a stop along a winding road, the stretch you've covered
  *  is inked in, and a pin shows how far you are toward the next stop. */
-function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>; total: number }) {
+function BindingCard({ binding, total, pin }: { binding: ReturnType<typeof bindingOf>; total: number; pin: string }) {
   const next = binding.next;
   const i = BINDINGS.findIndex((b) => b.name === binding.name);
   const frac = next ? Math.min(1, Math.max(0, (total - binding.from) / (next.from - binding.from))) : 0;
@@ -724,7 +764,7 @@ function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>
         <g transform={`translate(${you.x} ${you.y})`}>
           <path d={`M 0 ${next ? -6 : -15} L -6 -18 L 6 -18 Z`} fill={INK} />
           <rect x={-19} y={-36} width={38} height={19} fill={INK} />
-          <text x={0} y={-22.5} textAnchor="middle" className="font-shelf-mono" fontSize={11} fill={CREAM}>YOU</text>
+          <text x={0} y={-22.5} textAnchor="middle" className="font-shelf-mono" fontSize={11} fill={CREAM}>{pin}</text>
           {next && <circle r={5} fill={CREAM} stroke={INK} strokeWidth={2.5} />}
         </g>
       </svg>
