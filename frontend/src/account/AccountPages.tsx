@@ -369,6 +369,7 @@ const SECTIONS = [
   { id: "security", label: "Sign-in & security" },
   { id: "devices", label: "Devices" },
   { id: "activity", label: "Activity" },
+  { id: "data", label: "Your data" },
   { id: "delete", label: "Delete account" },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -423,6 +424,7 @@ export function AccountPage() {
           )}
           {section === "devices" && <DevicesCard onDone={async () => { await refresh(); navigate("/login"); }} />}
           {section === "activity" && <ActivityCard />}
+          {section === "data" && <DataCard />}
           {section === "delete" && <DeleteCard u={u} onDone={async () => { await refresh(); navigate("/"); }} />}
         </div>
       </div>
@@ -588,6 +590,35 @@ function ActivityCard() {
         ))}
       </ul>
     </Paper>
+  );
+}
+
+/** Wiping every app's data (the shelf, not the account): warned in red, and only after typing DELETE. */
+function DataCard() {
+  const qc = useQueryClient();
+  const a = useAction();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [done, setDone] = useState(false);
+  return (
+    <section className="border-2 p-5 sm:p-7" style={{ background: PAPER, color: INK, borderColor: RED }}>
+      <h2 className="m-0 font-shelf-display text-[32px] font-normal uppercase leading-none" style={{ color: RED }}>Delete all app data</h2>
+      {done ? <p className="m-0 mt-4 text-[16px]">Everything was deleted.</p> : !open ? (
+        <div className="mt-4"><Btn danger onClick={() => setOpen(true)}>Delete all app data…</Btn></div>
+      ) : (
+        <form className="mt-4 max-w-xl" onSubmit={async (e) => {
+          e.preventDefault();
+          if (typed.trim().toUpperCase() !== "DELETE") return;
+          if (await a.run(() => sendJson("DELETE", "/api/sources")) !== null) setDone(true);
+          qc.invalidateQueries();
+        }}>
+          <p className="m-0 mb-4 text-[16px]"><strong style={{ color: RED }}>Are you sure?</strong> This removes every app's history, every file you uploaded and every saved key. Your whole shelf is gone and it can't be undone. Your account stays.</p>
+          <Field label="Type DELETE to confirm" required value={typed} onChange={(e) => setTyped(e.target.value)} />
+          {typed.trim().toUpperCase() === "DELETE" ? <Submit busy={a.busy} danger>Delete all app data</Submit> : <span className="font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>Type DELETE to continue</span>}
+          <Note text={a.msg?.text ?? null} error={a.msg?.error} />
+        </form>
+      )}
+    </section>
   );
 }
 
