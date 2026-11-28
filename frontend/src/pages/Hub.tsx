@@ -176,7 +176,7 @@ export function Hub() {
           </h1>
           <p className={`m-0 max-w-[420px] text-[18px] leading-normal text-[#C9C2B5] ${tablet ? "basis-full" : ""}`}>
             {firstVisit
-              ? "Every app you add becomes a book on the shelf. Your history stays on this computer."
+              ? "Every app you add becomes a book on the shelf."
               : <>Every app you add becomes a book on the shelf. {num(total)} hours so far. Pull one off and open it.</>}
           </p>
         </section>

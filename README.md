@@ -1,6 +1,6 @@
 # My Media Shelf
 
-A local, private stats dashboard and year-in-review ("Your Year") for the apps you use, built from each app's own data export (think stats.fm, but for everything). Everything runs on your machine. The only things that leave it are metadata lookups (e.g. video/channel IDs to the YouTube Data API).
+A stats dashboard and year-in-review ("Your Year") for the apps you use, built from each app's own data export (think stats.fm, but for everything).
 
 ## Platforms
 

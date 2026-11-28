@@ -146,7 +146,7 @@ export function Sources() {
 
         {q.data && <DeleteEverything />}
         <footer className="mt-10 font-shelf-mono text-[12px] uppercase tracking-[0.04em] text-[#A39B8D]">
-          Made on this computer from files you exported. Not affiliated with any of the apps above.
+          Made from files you exported. Not affiliated with any of the apps above.
         </footer>
       </div>
     </div>
