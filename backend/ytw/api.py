@@ -97,7 +97,8 @@ def make_accounts(cfg: Config):
                             secure_cookies=bool(sec.get("secure_cookies", False)))
     google = Google(secrets.get(CLIENT_ID), secrets.get(CLIENT_SECRET), settings.base_url + "/api/account/google/callback")
     return Accounts(Store(cfg.data_root / "accounts.db"), Keys.from_store(), settings,
-                    Outbox(cfg.data_root / "accounts" / "outbox"), google=google)
+                    Outbox(cfg.data_root / "accounts" / "outbox"), google=google,
+                    media_dir=cfg.data_root / "accounts" / "media")
 
 
 class _Lazy:
@@ -605,6 +606,15 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
     # made on the first account request, not at startup: no accounts database or key until someone uses it
     app.state.accounts = accounts or _Lazy(lambda: make_accounts(cfg))
     app.include_router(account_router(app.state.accounts))
+
+    from .accounts.profiles import Profiles, router as profile_router
+
+    def make_profiles():
+        p = Profiles(app.state.accounts, app.state.accounts.media_dir)
+        app.state.accounts.on_delete.append(lambda uid: p.delete_avatar_file(p.row(uid)["avatar"]))
+        return p
+    app.state.profiles = _Lazy(make_profiles)
+    app.include_router(profile_router(app.state.accounts, app.state.profiles))
 
     @app.get("/api/build")
     def get_build():

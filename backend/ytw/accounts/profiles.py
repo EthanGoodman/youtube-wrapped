@@ -1,0 +1,290 @@
+"""Profiles: /api/profiles/{username} for anyone (what they're allowed to see), /api/profile for the owner.
+
+What a viewer gets is decided section by section with authz.can_view, on the server; a hidden section is
+left out of the answer entirely, never sent and hidden by the page. The header (picture, name, username,
+bio) is always visible, like most social apps, so people can find and follow you even when the rest is
+private. Banner apps show only if the viewer may see that app.
+
+Everything the owner sends is checked: lengths, known platforms only, numbers in range, favorite pictures
+only from the platforms' own image hosts (images.check_url). Profile pictures are decoded and re-saved by
+the server (Pillow): resized, metadata (GPS, camera) stripped, anything hidden in the file dropped.
+"""
+from __future__ import annotations
+
+import io
+import json
+import re
+import time
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from .. import images, platforms
+from .api import Accounts, check_csrf, client_ip, current_session, limit, short_ip
+from .authz import Relation, Visibility, can_view, strictest
+from .crypto import new_token
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS profiles (
+    user_id        TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    display_name   TEXT,
+    bio            TEXT,
+    avatar         TEXT,                     -- file name in media/avatars
+    account_private INTEGER NOT NULL DEFAULT 0,
+    banner_apps    TEXT NOT NULL DEFAULT '[]',   -- up to 3 platform ids
+    favorites      TEXT NOT NULL DEFAULT '{}',   -- {kind: {title, subtitle, image, platform}}
+    apps           TEXT NOT NULL DEFAULT '[]',   -- the owner's app numbers, as last saved from their shelf
+    visibility     TEXT NOT NULL DEFAULT '{}',   -- {"favorites": "public", "apps": "friends", "app:netflix": "private"}
+    updated_at     REAL NOT NULL
+);
+"""
+SECTIONS = ("favorites", "apps")
+FAVORITE_KINDS = ("game", "song", "show", "album")
+AVATAR_MAX_BYTES = 6 * 1024 * 1024
+AVATAR_SIZE = 400
+AVATAR_NAME = re.compile(r"^[A-Za-z0-9_-]{30,60}\.webp$")
+MAX_HOURS = 24 * 366 * 60                 # sixty years of nonstop viewing: anything above is nonsense
+DEFAULT_VIS = {"favorites": Visibility.PUBLIC.value, "apps": Visibility.PUBLIC.value}
+
+Vis = Literal["public", "friends", "private"]
+
+
+class Favorite(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    subtitle: str | None = Field(default=None, max_length=120)
+    image: str | None = Field(default=None, max_length=500)
+    platform: str = Field(max_length=40)
+
+
+class AppNumbers(BaseModel):
+    id: str = Field(max_length=40)
+    hours: float | None = Field(default=None, ge=0, le=MAX_HOURS)
+    count: int | None = Field(default=None, ge=0, le=100_000_000)     # items, or likes for social apps
+    unit: str | None = Field(default=None, max_length=30)
+    since: str | None = Field(default=None, max_length=10, pattern=r"^\d{4}-\d{2}(-\d{2})?$")
+
+
+class ProfileBody(BaseModel):
+    display_name: str | None = Field(default=None, max_length=50)
+    bio: str | None = Field(default=None, max_length=280)
+    account_private: bool = False
+    banner_apps: list[str] = Field(default_factory=list, max_length=3)
+    favorites: dict[str, Favorite | None] = Field(default_factory=dict)
+    visibility: dict[str, Vis] = Field(default_factory=dict)
+
+
+class AppsBody(BaseModel):
+    apps: list[AppNumbers] = Field(max_length=40)
+
+
+def _clean_text(s: str | None) -> str | None:
+    """Trim, drop control characters (keeps line breaks in bios), collapse runs of blank lines."""
+    if s is None:
+        return None
+    s = "".join(ch for ch in s if ch in "\n" or (ord(ch) >= 32 and ord(ch) != 127)).strip()
+    return re.sub(r"\n{3,}", "\n\n", s) or None
+
+
+def _known(pid: str) -> bool:
+    return pid in platforms.PLATFORMS
+
+
+class Profiles:
+    def __init__(self, acc: Accounts, media_dir: Path | None):
+        self.acc = acc
+        self.media = media_dir
+        with acc.store.lock:
+            acc.store.conn.executescript(SCHEMA)
+
+    def row(self, user_id: str) -> dict:
+        r = self.acc.store._one("SELECT * FROM profiles WHERE user_id = ?", (user_id,))
+        if r is None:
+            return {"user_id": user_id, "display_name": None, "bio": None, "avatar": None, "account_private": 0,
+                    "banner_apps": [], "favorites": {}, "apps": [], "visibility": dict(DEFAULT_VIS)}
+        d = dict(r)
+        for k in ("banner_apps", "favorites", "apps", "visibility"):
+            d[k] = json.loads(d[k])
+        d["visibility"] = {**DEFAULT_VIS, **d["visibility"]}
+        return d
+
+    def save(self, user_id: str, **fields) -> None:
+        cur = self.row(user_id)
+        cur.update(fields)
+        with self.acc.store.lock:
+            self.acc.store.conn.execute(
+                "INSERT OR REPLACE INTO profiles VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (user_id, cur["display_name"], cur["bio"], cur["avatar"], int(bool(cur["account_private"])),
+                 json.dumps(cur["banner_apps"]), json.dumps(cur["favorites"]), json.dumps(cur["apps"]),
+                 json.dumps(cur["visibility"]), time.time()))
+
+    # -- what a viewer sees ------------------------------------------------------------------
+    def view(self, owner, viewer_id: str | None) -> dict:
+        p = self.row(owner.id)
+        rel = Relation(viewer_id, owner.id, owner_private=bool(p["account_private"]))   # follows come in phase 3
+        vis = p["visibility"]
+
+        def app_visible(pid: str) -> bool:
+            return can_view(strictest(vis.get("apps", "public"), vis.get(f"app:{pid}", "public")), rel)
+
+        apps = [self._app_out(a) for a in p["apps"] if _known(a["id"]) and app_visible(a["id"])]
+        by_id = {a["id"]: a for a in apps}
+        out = {
+            "username": owner.username, "display_name": p["display_name"], "bio": p["bio"],
+            "avatar": f"/media/avatars/{p['avatar']}" if p["avatar"] else None,
+            "account_private": bool(p["account_private"]), "is_owner": rel.is_owner,
+            "banner": [by_id[a] for a in p["banner_apps"] if a in by_id],
+            "favorites": ({k: v for k, v in p["favorites"].items() if v} if can_view(vis.get("favorites", "public"), rel) else None),
+            "apps": apps if can_view(vis.get("apps", "public"), rel) else None,
+        }
+        if rel.is_owner:
+            out["visibility"] = vis
+            out["banner_apps"] = p["banner_apps"]
+        return out
+
+    @staticmethod
+    def _app_out(a: dict) -> dict:
+        m = platforms.PLATFORMS[a["id"]]
+        return {"id": a["id"], "name": m.name, "family": m.family, "hours": a.get("hours"), "count": a.get("count"),
+                "unit": a.get("unit"), "since": a.get("since")}
+
+    # -- profile pictures -------------------------------------------------------------------
+    def store_avatar(self, user_id: str, data: bytes) -> str:
+        from PIL import Image, ImageOps, UnidentifiedImageError
+        if self.media is None:
+            raise HTTPException(503, "Picture uploads aren't set up on this server.")
+        if not data or len(data) > AVATAR_MAX_BYTES:
+            raise HTTPException(413, "Pictures can be up to 6 MB.")
+        Image.MAX_IMAGE_PIXELS = 40_000_000            # refuse decompression bombs
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                if im.format not in ("JPEG", "PNG", "WEBP", "GIF"):
+                    raise HTTPException(415, "Use a JPEG, PNG, WebP or GIF picture.")
+                im.seek(0)                                 # first frame only
+                im = ImageOps.exif_transpose(im)          # honor rotation, then drop all metadata
+                im = im.convert("RGB")
+                side = min(im.size)
+                left, top = (im.width - side) // 2, (im.height - side) // 2
+                im = im.crop((left, top, left + side, top + side)).resize((AVATAR_SIZE, AVATAR_SIZE), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, "WEBP", quality=85)          # a fresh file: nothing from the upload survives but pixels
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, SyntaxError):
+            raise HTTPException(415, "That file isn't a picture we can read.") from None
+        folder = self.media / "avatars"
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{new_token()}.webp"
+        (folder / name).write_bytes(buf.getvalue())
+        old = self.row(user_id)["avatar"]
+        self.save(user_id, avatar=name)
+        self.delete_avatar_file(old)
+        return name
+
+    def delete_avatar_file(self, name: str | None) -> None:
+        if name and AVATAR_NAME.match(name) and self.media:
+            (self.media / "avatars" / name).unlink(missing_ok=True)
+
+
+def router(acc: Accounts, prof: Profiles) -> APIRouter:
+    r = APIRouter()
+
+    def owner_session(request: Request):
+        check_csrf(acc, request)
+        found = current_session(acc, request)
+        if found is None:
+            raise HTTPException(401, "Sign in first.")
+        limit(acc, "account_write", found[0].token_hash)
+        return found
+
+    @r.get("/api/profiles/{username}")
+    def public_profile(username: str, request: Request):
+        owner = acc.store.user_by_login(username.strip().lower()[:30])
+        if owner is None or owner.username != username.strip().lower():      # usernames only, never emails
+            raise HTTPException(404, "No one here by that name.")
+        found = current_session(acc, request)
+        return prof.view(owner, found[1].id if found else None)
+
+    @r.get("/api/profile")
+    def my_profile(request: Request):
+        found = current_session(acc, request)
+        if found is None:
+            raise HTTPException(401, "Sign in first.")
+        return prof.view(found[1], found[1].id)
+
+    @r.put("/api/profile")
+    def save_profile(body: ProfileBody, request: Request, sess=Depends(owner_session)):
+        s, u = sess
+        favorites = {}
+        for kind, fav in body.favorites.items():
+            if kind not in FAVORITE_KINDS:
+                raise HTTPException(422, f"Unknown favorite: {kind}")
+            if fav is None:
+                continue
+            if not _known(fav.platform):
+                raise HTTPException(422, "Unknown app on a favorite.")
+            if fav.image:
+                try:
+                    images.check_url(fav.image)
+                except images.NotAllowed:
+                    raise HTTPException(422, "Favorite pictures must come from the app's own image server.") from None
+            favorites[kind] = {"title": _clean_text(fav.title), "subtitle": _clean_text(fav.subtitle),
+                               "image": fav.image, "platform": fav.platform}
+        for key in body.visibility:
+            if key not in SECTIONS and not (key.startswith("app:") and _known(key[4:])):
+                raise HTTPException(422, f"Unknown setting: {key}")
+        if any(not _known(a) for a in body.banner_apps) or len(set(body.banner_apps)) != len(body.banner_apps):
+            raise HTTPException(422, "Pick up to 3 different apps for the banner.")
+        prof.save(u.id, display_name=_clean_text(body.display_name), bio=_clean_text(body.bio),
+                  account_private=body.account_private, banner_apps=body.banner_apps, favorites=favorites,
+                  visibility={**DEFAULT_VIS, **body.visibility})
+        acc.store.audit(u.id, "profile_saved", short_ip(client_ip(request)))
+        return prof.view(u, u.id)
+
+    @r.put("/api/profile/apps")
+    def save_apps(body: AppsBody, sess=Depends(owner_session)):
+        """The numbers from your own shelf, as you choose to show them."""
+        s, u = sess
+        apps = []
+        for a in body.apps:
+            if not _known(a.id):
+                raise HTTPException(422, f"Unknown app: {a.id}")
+            apps.append({"id": a.id, "hours": round(a.hours, 1) if a.hours is not None else None, "count": a.count,
+                         "unit": _clean_text(a.unit), "since": a.since})
+        prof.save(u.id, apps=apps)
+        return {"apps": len(apps)}
+
+    @r.post("/api/profile/avatar")
+    async def upload_avatar(request: Request):
+        s, u = owner_session(request)
+        size = request.headers.get("content-length")
+        if size and size.isdigit() and int(size) > AVATAR_MAX_BYTES:
+            raise HTTPException(413, "Pictures can be up to 6 MB.")
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > AVATAR_MAX_BYTES:
+                raise HTTPException(413, "Pictures can be up to 6 MB.")
+        name = prof.store_avatar(u.id, bytes(data))
+        acc.store.audit(u.id, "avatar_changed", short_ip(client_ip(request)))
+        return {"avatar": f"/media/avatars/{name}"}
+
+    @r.delete("/api/profile/avatar")
+    def remove_avatar(sess=Depends(owner_session)):
+        s, u = sess
+        prof.delete_avatar_file(prof.row(u.id)["avatar"])
+        prof.save(u.id, avatar=None)
+        return {"avatar": None}
+
+    @r.get("/media/avatars/{name}", include_in_schema=False)
+    def avatar_file(name: str):
+        if not AVATAR_NAME.match(name) or prof.media is None:
+            raise HTTPException(404)
+        path = prof.media / "avatars" / name
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type="image/webp", headers={
+            "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'"})
+
+    return r

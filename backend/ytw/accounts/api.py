@@ -74,8 +74,11 @@ class Accounts:
     """Everything the endpoints share: the database, keys, limits, mail and Google."""
 
     def __init__(self, store: Store, keys: Keys, settings: AuthSettings, outbox: Outbox,
-                 limiter: RateLimiter | None = None, google: Google | None = None, breach_fetch=None):
+                 limiter: RateLimiter | None = None, google: Google | None = None, breach_fetch=None,
+                 media_dir=None):
         self.store, self.keys, self.settings, self.outbox = store, keys, settings, outbox
+        self.media_dir = media_dir            # uploaded profile pictures (None: uploads off)
+        self.on_delete: list = []             # cleanups to run when an account is deleted (profile pictures…)
         self.limiter = limiter or RateLimiter()
         self.google = google or Google(None, None, settings.base_url + "/api/account/google/callback")
         self.breach_fetch = breach_fetch      # tests: never reach Have I Been Pwned
@@ -562,6 +565,8 @@ def router(acc: Accounts) -> APIRouter:
             raise HTTPException(401, "Enter the current code from your authenticator app.")
         acc.store.audit(u.id, "account_deleted", short_ip(client_ip(request)))
         acc.outbox.send(u.email, "Your My Media Shelf account was deleted", "Your account and everything in it were deleted.")
+        for cleanup in acc.on_delete:
+            cleanup(u.id)
         acc.store.delete_user(u.id)
         _clear_cookies(acc, response)
         return {"detail": "Your account is deleted."}
