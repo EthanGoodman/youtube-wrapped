@@ -419,7 +419,6 @@ export function AccountPage() {
             <>
               <PasswordCard u={u} onDone={refresh} />
               {u.has_password && <TwoFactorCard u={u} onDone={refresh} />}
-              <GoogleCard u={u} available={!!me.data?.google_available} onDone={refresh} />
             </>
           )}
           {section === "devices" && <DevicesCard onDone={async () => { await refresh(); navigate("/login"); }} />}
@@ -549,29 +548,6 @@ function TwoFactorCard({ u, onDone }: { u: Me; onDone: () => void }) {
       )}
       <Note text={a.msg?.text ?? null} error={a.msg?.error} />
       {reauth && <Reauth u={u} onDone={() => { setReauth(false); }} />}
-    </Paper>
-  );
-}
-
-function GoogleCard({ u, available, onDone }: { u: Me; available: boolean; onDone: () => void }) {
-  const a = useAction();
-  if (!available && !u.google) return null;
-  return (
-    <Paper title="Google">
-      {u.google ? (
-        <>
-          <p className="m-0 text-[16px]">Connected. You can log in with Google.</p>
-          <div className="mt-4">
-            <Btn danger onClick={() => a.run(() => sendJson<{ detail: string }>("POST", "/api/account/google/unlink"), (r) => { onDone(); return r.detail; })}>Disconnect Google</Btn>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="m-0 text-[16px]">Connect a Google account so you can log in with it too.</p>
-          <div className="mt-4"><a href="/api/account/google/start?link=1" className="shelf-focus inline-flex h-11 items-center border-2 px-5 text-[15px] font-bold no-underline" style={{ borderColor: INK, color: INK }}>Connect Google</a></div>
-        </>
-      )}
-      <Note text={a.msg?.text ?? null} error={a.msg?.error} />
     </Paper>
   );
 }
