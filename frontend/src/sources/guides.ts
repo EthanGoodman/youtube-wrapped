@@ -23,7 +23,7 @@ export const SHELF_GROUP: Record<string, string> = {
 export const GROUPS = ["Watch", "Listen", "Play", "Social"] as const;
 
 /** Apps whose official route is a data request the shelf can't read yet: their cards show only that request. */
-export const REQUEST_ONLY = new Set(["playstation", "epic"]);
+export const REQUEST_ONLY = new Set(["playstation"]);
 
 export const GUIDES: Record<string, Guide> = {
   youtube: {
@@ -91,14 +91,6 @@ export const GUIDES: Record<string, Guide> = {
       "Open Privacy Settings → Data Access Requests → Request Data, and press OK.",
       "Sony emails you to confirm, then again when it's ready.",
       "Open the second email's link and sign in. An Excel file downloads.",
-    ],
-  },
-  epic: {
-    link: { href: "https://www.epicgames.com/account/personal", label: "Open your Epic account" },
-    steps: [
-      "Scroll to Download account information and press Request Download.",
-      "Epic emails you when it's ready. Follow the link and sign in.",
-      "Press Download file, then enter the code or password Epic emails you.",
     ],
   },
   steam: {
