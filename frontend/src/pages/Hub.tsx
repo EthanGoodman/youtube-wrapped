@@ -16,6 +16,7 @@ import { SHELF_MAX_H, fitShelf, shelfHeight, slotHeight, spineSize, waitRank } f
 import { OthersSpine } from "../components/shelf/Others";
 import { MoreSlot } from "../components/shelf/MoreSlot";
 import { useMe } from "../account/AccountPages";
+import { UserMenu } from "../profile/ProfilePage";
 import { MAGAZINE_W, MagazineStack } from "../components/shelf/Magazines";
 import { cameraDistance, tiltFromHeight } from "../components/shelf/book3d/timeline";
 
@@ -164,9 +165,7 @@ export function Hub() {
           </HubLink>
           <nav aria-label="Main" className="flex gap-6 text-[15px] font-medium">
             <HubLink to="/sources" className="shelf-focus text-[#EDE7DC] underline underline-offset-4">Add an app</HubLink>
-            {me.data?.user
-              ? <HubLink to="/account" className="shelf-focus text-[#EDE7DC] underline underline-offset-4">@{me.data.user.username}</HubLink>
-              : <HubLink to="/login" className="shelf-focus text-[#EDE7DC] underline underline-offset-4">Log in</HubLink>}
+            <UserMenu />
           </nav>
         </header>
 

@@ -364,45 +364,69 @@ const EVENTS: Record<string, string> = {
 };
 const when = (s: number) => new Date(s * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+const SECTIONS = [
+  { id: "account", label: "Account" },
+  { id: "security", label: "Sign-in & security" },
+  { id: "devices", label: "Devices" },
+  { id: "activity", label: "Activity" },
+  { id: "delete", label: "Delete account" },
+] as const;
+type SectionId = (typeof SECTIONS)[number]["id"];
+
 export function AccountPage() {
   const me = useMe();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const section = (SECTIONS.find((x) => x.id === params.get("s"))?.id ?? "account") as SectionId;
   const refresh = () => qc.invalidateQueries({ queryKey: ["me"] });
   useEffect(() => {
     if (me.data && !me.data.user) navigate("/login", { replace: true });
   }, [me.data, navigate]);
   const u = me.data?.user;
-  if (!u) return <Frame title="Your account"><p className="text-[17px]">Loading…</p></Frame>;
+  if (!u) return <Frame title="Account"><p className="text-[17px]">Loading…</p></Frame>;
   return (
-    <Frame title="Your account" wide>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Paper title="You">
-          <UsernameLine u={u} onDone={refresh} />
-          <p className="m-0 mt-1 text-[16px]">{u.email} {u.email_verified
-            ? <span className="ml-2 px-2 py-0.5 font-shelf-mono text-[11px] uppercase" style={{ background: TEAL, color: PAPER }}>Confirmed</span>
-            : <ResendVerify email={u.email} />}</p>
-          {u.google && <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>Signed in with Google</p>}
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Btn onClick={async () => { await sendJson("POST", "/api/account/logout"); await refresh(); navigate("/"); }}>Log out</Btn>
-          </div>
-        </Paper>
-        {/* password + two-factor only for people who log in with a password: that's what they protect */}
-        {u.has_password && <PasswordCard u={u} onDone={refresh} />}
-        {u.has_password && <TwoFactorCard u={u} onDone={refresh} />}
-      </div>
-      <details className="group mt-8">
-        <summary className="shelf-focus cursor-pointer list-none font-shelf-mono text-[13px] uppercase tracking-[0.04em] text-[#A39B8D] hover:text-[#EDE7DC]">
-          <span aria-hidden className="mr-2 inline-block transition-transform group-open:rotate-90">›</span>More options
-        </summary>
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
-          {!u.has_password && <PasswordCard u={u} onDone={refresh} />}
-          <GoogleCard u={u} available={!!me.data?.google_available} onDone={refresh} />
-          <DevicesCard onDone={async () => { await refresh(); navigate("/login"); }} />
-          <ActivityCard />
-          <DeleteCard u={u} onDone={async () => { await refresh(); navigate("/"); }} />
+    <Frame title="Account" wide>
+      <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
+        <nav aria-label="Account sections" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:gap-0 lg:overflow-visible lg:px-0">
+          {SECTIONS.map((x) => {
+            const on = x.id === section;
+            return (
+              <button key={x.id} type="button" onClick={() => setParams({ s: x.id }, { replace: true })} aria-current={on ? "page" : undefined}
+                      className={`shelf-focus shrink-0 whitespace-nowrap border-2 px-4 py-2.5 text-left font-shelf-display text-[22px] uppercase leading-none lg:border-0 lg:border-l-4 lg:px-4 lg:py-3 ${
+                        on ? "border-[#EDE7DC] bg-[#EDE7DC] text-[#141312] lg:border-[#E2A93B] lg:bg-transparent lg:text-[#EDE7DC]" : "border-[#5C554B] text-[#A39B8D] hover:text-[#EDE7DC] lg:border-transparent"}`}
+                      style={x.id === "delete" && !on ? { color: "#E07A6E" } : undefined}>
+                {x.label}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="flex min-w-0 flex-col gap-5">
+          {section === "account" && (
+            <Paper title="Account">
+              <UsernameLine u={u} onDone={refresh} />
+              <p className="m-0 mt-1 text-[16px]">{u.email} {u.email_verified
+                ? <span className="ml-2 px-2 py-0.5 font-shelf-mono text-[11px] uppercase" style={{ background: TEAL, color: PAPER }}>Confirmed</span>
+                : <ResendVerify email={u.email} />}</p>
+              {u.google && <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>Signed in with Google</p>}
+              <div className="mt-5 flex flex-wrap gap-2">
+                <HubLink to={`/@${u.username}`} className="shelf-focus inline-flex h-11 items-center px-5 text-[15px] font-bold no-underline" style={{ background: INK, color: PAPER }}>Your profile</HubLink>
+                <Btn onClick={async () => { await sendJson("POST", "/api/account/logout"); await refresh(); navigate("/"); }}>Log out</Btn>
+              </div>
+            </Paper>
+          )}
+          {section === "security" && (
+            <>
+              <PasswordCard u={u} onDone={refresh} />
+              {u.has_password && <TwoFactorCard u={u} onDone={refresh} />}
+              <GoogleCard u={u} available={!!me.data?.google_available} onDone={refresh} />
+            </>
+          )}
+          {section === "devices" && <DevicesCard onDone={async () => { await refresh(); navigate("/login"); }} />}
+          {section === "activity" && <ActivityCard />}
+          {section === "delete" && <DeleteCard u={u} onDone={async () => { await refresh(); navigate("/"); }} />}
         </div>
-      </details>
+      </div>
     </Frame>
   );
 }
@@ -597,7 +621,7 @@ function DeleteCard({ u, onDone }: { u: Me; onDone: () => void }) {
   const [f, setF] = useState({ password: "", code: "", typed: "" });
   const [reauth, setReauth] = useState(false);
   return (
-    <section className="border-2 p-5 sm:p-7 lg:col-span-2" style={{ background: PAPER, color: INK, borderColor: RED }}>
+    <section className="border-2 p-5 sm:p-7" style={{ background: PAPER, color: INK, borderColor: RED }}>
       <h2 className="m-0 font-shelf-display text-[32px] font-normal uppercase leading-none" style={{ color: RED }}>Delete your account</h2>
       {!open ? (
         <div className="mt-4"><Btn danger onClick={() => setOpen(true)}>Delete my account…</Btn></div>

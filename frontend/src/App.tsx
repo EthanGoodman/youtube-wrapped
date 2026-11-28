@@ -4,6 +4,7 @@ import { GAME_PLATFORMS, SOCIAL_PLATFORMS } from "./families";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { Hub } from "./pages/Hub";
 import { Sources } from "./pages/Sources";
+import { ProfilePage, isProfilePath } from "./profile/ProfilePage";
 import { AccountPage, ForgotPage, LoginPage, ResetPage, SignupPage, VerifyPage, WelcomePage } from "./account/AccountPages";
 import { WrappedPage } from "./wrapped/Wrapped";
 import { OverviewPage } from "./overview/OverviewPage";
@@ -59,7 +60,7 @@ export function App() {
         <Route path="/reset" element={<HubPage page={<ResetPage />} />} />
         <Route path="/account" element={<HubPage page={<AccountPage />} />} />
         <Route path="/welcome" element={<HubPage page={<WelcomePage />} />} />
-        <Route path="/:platform/*" element={<PlatformApp />} />
+        <Route path="/:platform/*" element={<PlatformOrProfile />} />
       </Routes>
     </>
   );
@@ -76,6 +77,12 @@ function HubPage({ page = <Hub /> }: { page?: React.ReactNode }) {
 }
 
 /** Everything under /<platform>/: checks the platform, applies its theme, routes its pages. */
+/** /@ada is a person's profile; /netflix is an app. */
+function PlatformOrProfile() {
+  const { platform } = useParams();
+  return isProfilePath(platform) ? <HubPage page={<ProfilePage username={platform.slice(1)} />} /> : <PlatformApp />;
+}
+
 function PlatformApp() {
   const { platform = "" } = useParams();
   const { pathname, search } = useLocation();
