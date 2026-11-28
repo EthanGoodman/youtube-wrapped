@@ -229,7 +229,7 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
         <div className="flex flex-col gap-5 p-5 sm:p-7" style={{ background: PAPER }}>
           {s.sync && <SyncLine s={s} busy={running} onChange={refresh} onRun={() => run("sync")} />}
           {s.can.upload && <DropZone disabled={running || progress !== null} progress={progress} onFile={upload} file={guide.file} />}
-          {s.secrets.map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}
+          {s.secrets.filter((sec) => !sec.name.endsWith("_REFRESH_TOKEN")).map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}
 
           <div className="flex flex-wrap items-center gap-2">
             {s.can.fetch && (

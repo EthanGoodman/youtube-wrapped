@@ -83,6 +83,34 @@ export const GUIDES: Record<string, Guide> = {
       "Download it from the Download data tab.",
     ],
   },
+  // no usable official download: an unofficial sign-in, in plain steps
+  epic: {
+    link: { href: "https://www.epicgames.com/id/api/redirect?clientId=34a02cf8f4414e29b15921876da36f9a&responseType=code", label: "Get your Epic sign-in code" },
+    steps: [
+      "Sign in to epicgames.com first if it asks.",
+      "The page shows a short block of text. Copy the authorizationCode value (the letters and numbers in quotes).",
+      "Paste it on the right and press Fetch history within a few minutes. The code works once.",
+    ],
+    notes: ["Unofficial sign-in: there's no download with play history, so this reads it with your own sign-in. Remove it anytime."],
+  },
+  playstation: {
+    link: { href: "https://ca.account.sony.com/api/v1/ssocookie", label: "Get your PlayStation sign-in code" },
+    steps: [
+      "Sign in at playstation.com first, then open the link above.",
+      "Copy the npsso value (the long code in quotes).",
+      "Paste it on the right and press Fetch history.",
+    ],
+    notes: ["Unofficial sign-in: there's no download with play history, so this reads it with your own sign-in. Remove it anytime. Treat the code like a password."],
+  },
+  crunchyroll: {
+    link: { href: "https://www.crunchyroll.com", label: "Open Crunchyroll" },
+    steps: [
+      "Log in on the profile you watch with.",
+      "Press F12, open Application → Cookies → crunchyroll.com, and copy the value of etp_rt.",
+      "Paste it on the right and press Fetch history.",
+    ],
+    notes: ["Unofficial sign-in: there's no download with play history, so this reads it with your own sign-in. Remove it anytime. Treat the cookie like a password."],
+  },
   steam: {
     link: { href: "https://steamcommunity.com/dev/apikey", label: "Get a Steam Web API key" },
     steps: [
