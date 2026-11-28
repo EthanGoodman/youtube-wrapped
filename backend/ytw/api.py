@@ -615,6 +615,8 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
         return p
     app.state.profiles = _Lazy(make_profiles)
     app.include_router(profile_router(app.state.accounts, app.state.profiles))
+    from .accounts.social import router as social_router
+    app.include_router(social_router(app.state.accounts, app.state.profiles))
 
     @app.get("/api/build")
     def get_build():

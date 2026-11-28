@@ -124,21 +124,21 @@ def test_keys_bind_secrets_to_their_owner():
 
 def test_visibility_rules():
     stranger = Relation(None, "o")
-    follower = Relation("v", "o", follows=True)
-    friend = Relation("v", "o", follows=True, followed_by=True)
+    signed_in = Relation("v", "o")
+    friend = Relation("v", "o", is_friend=True)
     owner = Relation("o", "o")
-    assert [can_view("public", r) for r in (stranger, follower, friend, owner)] == [True, True, True, True]
-    assert [can_view("friends", r) for r in (stranger, follower, friend, owner)] == [False, False, True, True]
-    assert [can_view("private", r) for r in (stranger, follower, friend, owner)] == [False, False, False, True]
-    # a private account: public things only for approved followers
+    assert [can_view("public", r) for r in (stranger, signed_in, friend, owner)] == [True, True, True, True]
+    assert [can_view("friends", r) for r in (stranger, signed_in, friend, owner)] == [False, False, True, True]
+    assert [can_view("private", r) for r in (stranger, signed_in, friend, owner)] == [False, False, False, True]
+    # a private account: public things only for friends
     assert not can_view("public", Relation(None, "o", owner_private=True))
     assert not can_view("public", Relation("v", "o", owner_private=True))
-    assert can_view("public", Relation("v", "o", follows=True, owner_private=True))
+    assert can_view("public", Relation("v", "o", is_friend=True, owner_private=True))
     # blocks beat everything except the owner
-    assert not can_view("public", Relation("v", "o", follows=True, followed_by=True, blocked=True))
+    assert not can_view("public", Relation("v", "o", is_friend=True, blocked=True))
     assert can_view("private", Relation("o", "o", blocked=True))
     # a signed-out viewer is never a friend, even with stray flags
-    assert not can_view("friends", Relation(None, "o", follows=True, followed_by=True))
+    assert not can_view("friends", Relation(None, "o", is_friend=True))
     assert strictest("public", "friends") is Visibility.FRIENDS
     assert strictest("friends", "private", "public") is Visibility.PRIVATE
 

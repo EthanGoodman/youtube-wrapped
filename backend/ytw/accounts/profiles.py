@@ -2,8 +2,9 @@
 
 What a viewer gets is decided section by section with authz.can_view, on the server; a hidden section is
 left out of the answer entirely, never sent and hidden by the page. The header (picture, name, username,
-bio) is always visible, like most social apps, so people can find and follow you even when the rest is
-private. Banner apps show only if the viewer may see that app.
+bio) is always visible, like most social apps, so people can find and add you even when the rest is
+private. Banner apps show only if the viewer may see that app. Someone who blocked you, or whom you
+blocked, gets "no one here" (the same as a name that doesn't exist).
 
 Everything the owner sends is checked: lengths, known platforms only, numbers in range, favorite pictures
 only from the platforms' own image hosts (images.check_url). Profile pictures are decoded and re-saved by
@@ -26,6 +27,7 @@ from .. import images, platforms
 from .api import Accounts, check_csrf, client_ip, current_session, limit, short_ip
 from .authz import Relation, Visibility, can_view, strictest
 from .crypto import new_token
+from .social import SocialStore, match, visible_taste
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profiles (
@@ -39,6 +41,9 @@ CREATE TABLE IF NOT EXISTS profiles (
     apps           TEXT NOT NULL DEFAULT '[]',   -- the owner's app numbers, as last saved from their shelf
     years          TEXT NOT NULL DEFAULT '[]',   -- [{year, hours, by_app: {id: hours}}], as last saved
     visibility     TEXT NOT NULL DEFAULT '{}',   -- {"favorites": "public", "apps": "friends", "app:netflix": "private"}
+    taste          TEXT NOT NULL DEFAULT '{}',   -- {kind: [{title, key, platform, image}]}, top 25 each, for matching
+    discoverable   INTEGER NOT NULL DEFAULT 1,   -- "Show me in Explore": search, matches, lists
+    leaderboard_public INTEGER NOT NULL DEFAULT 0,   -- on the Everyone leaderboard (opt-in)
     updated_at     REAL NOT NULL
 );
 """
@@ -109,16 +114,20 @@ class Profiles:
         with acc.store.lock:
             acc.store.conn.executescript(SCHEMA)
             cols = {c[1] for c in acc.store.conn.execute("PRAGMA table_info(profiles)")}
-            if "years" not in cols:                       # profiles saved before the year shelf
-                acc.store.conn.execute("ALTER TABLE profiles ADD COLUMN years TEXT NOT NULL DEFAULT '[]'")
+            for col, ddl in (("years", "TEXT NOT NULL DEFAULT '[]'"), ("taste", "TEXT NOT NULL DEFAULT '{}'"),
+                             ("discoverable", "INTEGER NOT NULL DEFAULT 1"), ("leaderboard_public", "INTEGER NOT NULL DEFAULT 0")):
+                if col not in cols:                       # profiles saved before this column existed
+                    acc.store.conn.execute(f"ALTER TABLE profiles ADD COLUMN {col} {ddl}")
+        self.social = SocialStore(acc.store)
 
     def row(self, user_id: str) -> dict:
         r = self.acc.store._one("SELECT * FROM profiles WHERE user_id = ?", (user_id,))
         if r is None:
             return {"user_id": user_id, "display_name": None, "bio": None, "avatar": None, "account_private": 0,
-                    "banner_apps": [], "favorites": [], "apps": [], "years": [], "visibility": dict(DEFAULT_VIS)}
+                    "banner_apps": [], "favorites": [], "apps": [], "years": [], "visibility": dict(DEFAULT_VIS),
+                    "taste": {}, "discoverable": 1, "leaderboard_public": 0}
         d = dict(r)
-        for k in ("banner_apps", "favorites", "apps", "years", "visibility"):
+        for k in ("banner_apps", "favorites", "apps", "years", "visibility", "taste"):
             d[k] = json.loads(d[k])
         if isinstance(d["favorites"], dict):            # saved before the top shelf: {kind: item}
             d["favorites"] = [{**v, "kind": k} for k, v in d["favorites"].items() if v]
@@ -131,15 +140,69 @@ class Profiles:
         with self.acc.store.lock:
             self.acc.store.conn.execute(
                 "INSERT OR REPLACE INTO profiles (user_id, display_name, bio, avatar, account_private, banner_apps, "
-                "favorites, apps, years, visibility, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "favorites, apps, years, visibility, taste, discoverable, leaderboard_public, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (user_id, cur["display_name"], cur["bio"], cur["avatar"], int(bool(cur["account_private"])),
                  json.dumps(cur["banner_apps"]), json.dumps(cur["favorites"]), json.dumps(cur["apps"]),
-                 json.dumps(cur["years"]), json.dumps(cur["visibility"]), time.time()))
+                 json.dumps(cur["years"]), json.dumps(cur["visibility"]), json.dumps(cur["taste"]),
+                 int(bool(cur["discoverable"])), int(bool(cur["leaderboard_public"])), time.time()))
+
+    # -- people --------------------------------------------------------------------------------
+    def relation(self, owner_id: str, viewer_id: str | None, p: dict | None = None) -> Relation:
+        p = p if p is not None else self.row(owner_id)
+        if viewer_id is None or viewer_id == owner_id:
+            return Relation(viewer_id, owner_id, owner_private=bool(p["account_private"]))
+        return Relation(viewer_id, owner_id, is_friend=self.social.are_friends(viewer_id, owner_id),
+                        blocked=self.social.blocked_between(viewer_id, owner_id), owner_private=bool(p["account_private"]))
+
+    def users(self, ids) -> list:
+        out = []
+        for i in ids:
+            u = self.acc.store.user(i)
+            if u is not None:
+                out.append(u)
+        return out
+
+    def _app_visible(self, p: dict, pid: str, rel: Relation) -> bool:
+        vis = p["visibility"]
+        return can_view(strictest(vis.get("apps", "public"), vis.get(f"app:{pid}", "public")), rel)
+
+    def visible_hours(self, owner_id: str, viewer_id: str | None, group: set | None = None) -> float:
+        """Hours across the apps this viewer may see (All games is left out: it repeats the stores)."""
+        p = self.row(owner_id)
+        rel = self.relation(owner_id, viewer_id, p)
+        if not can_view(p["visibility"].get("apps", "public"), rel):
+            return 0.0
+        total = 0.0
+        for a in p["apps"]:
+            pid = a["id"]
+            if pid == "allgames" or not _known(pid) or not self._app_visible(p, pid, rel):
+                continue
+            if group is not None and pid not in group and platforms.PLATFORMS[pid].family not in group:
+                continue
+            total += a.get("hours") or 0
+        return total
+
+    def person(self, u, viewer_id: str | None, relationship: str | None = None, extra: dict | None = None,
+               with_match: bool = False) -> dict:
+        """A person in a list: picture, names, how you stand, their visible hours, and (asked for) the match."""
+        p = self.row(u.id)
+        out = {"username": u.username, "display_name": p["display_name"],
+               "avatar": f"/media/avatars/{p['avatar']}" if p["avatar"] else None,
+               "account_private": bool(p["account_private"]),
+               "relationship": relationship or self.social.relationship(viewer_id, u.id),
+               "hours": round(self.visible_hours(u.id, viewer_id), 1)}
+        if with_match and viewer_id:
+            mine = visible_taste(self.row(viewer_id), Relation(viewer_id, viewer_id))
+            out["match"] = match(mine, visible_taste(p, self.relation(u.id, viewer_id, p)), both_max=3)
+        if extra:
+            out.update(extra)
+        return out
 
     # -- what a viewer sees ------------------------------------------------------------------
     def view(self, owner, viewer_id: str | None) -> dict:
         p = self.row(owner.id)
-        rel = Relation(viewer_id, owner.id, owner_private=bool(p["account_private"]))   # follows come in phase 3
+        rel = self.relation(owner.id, viewer_id, p)
         vis = p["visibility"]
 
         def app_visible(pid: str) -> bool:
@@ -160,9 +223,23 @@ class Profiles:
                         "by_app": {a: h for a, h in y.get("by_app", {}).items() if _known(a) and app_visible(a)}}
                        for y in p["years"]] if can_view(vis.get("years", "public"), rel) else None),
         }
+        out["relationship"] = self.social.relationship(viewer_id, owner.id)
+        friend_ids = self.social.friend_ids(owner.id)
+        out["friend_count"] = len(friend_ids)
+        if viewer_id and not rel.is_owner:
+            out["mutual_count"] = len(friend_ids & self.social.friend_ids(viewer_id))
+            mine = visible_taste(self.row(viewer_id), Relation(viewer_id, viewer_id))
+            out["match"] = match(mine, visible_taste(p, rel))
+        # apps only friends can see: a count, so a visitor knows there's more (never which ones)
+        if not rel.is_owner and not rel.friends and not rel.owner_private and out["apps"] is not None:
+            out["friends_only_apps"] = sum(1 for a in p["apps"] if _known(a["id"]) and a["id"] != "allgames"
+                                           and not app_visible(a["id"])
+                                           and strictest(vis.get("apps", "public"), vis.get(f"app:{a['id']}", "public")) == Visibility.FRIENDS)
         if rel.is_owner:
             out["visibility"] = vis
             out["banner_apps"] = p["banner_apps"]
+            out["discoverable"] = bool(p["discoverable"])
+            out["leaderboard_public"] = bool(p["leaderboard_public"])
         return out
 
     @staticmethod
@@ -224,6 +301,8 @@ def router(acc: Accounts, prof: Profiles) -> APIRouter:
         if owner is None or owner.username != username.strip().lower():      # usernames only, never emails
             raise HTTPException(404, "No one here by that name.")
         found = current_session(acc, request)
+        if found and found[1].id != owner.id and prof.social.blocked_between(found[1].id, owner.id):
+            raise HTTPException(404, "No one here by that name.")           # a block looks like no one there
         return prof.view(owner, found[1].id if found else None)
 
     @r.get("/api/profile")

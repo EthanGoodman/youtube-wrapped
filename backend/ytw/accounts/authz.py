@@ -5,9 +5,8 @@ Rules, in order:
 1. The owner always sees their own things.
 2. If either person has blocked the other, nothing is visible (not even that the profile exists).
 3. Private: only the owner.
-4. Friends: only friends (people who follow each other, both follows accepted).
-5. Public: anyone, including people not signed in, unless the whole account is private: then only
-   accepted followers (and friends).
+4. Friends: only friends (a friend request sent by one and accepted by the other).
+5. Public: anyone, including people not signed in, unless the whole account is private: then only friends.
 Nothing else can widen this: no referral unlock, admin view or "share link" overrides a person's choice.
 """
 from __future__ import annotations
@@ -27,10 +26,9 @@ class Relation:
     """How the viewer stands to the owner. viewer_id None = not signed in."""
     viewer_id: str | None
     owner_id: str
-    follows: bool = False            # viewer follows owner (accepted)
-    followed_by: bool = False        # owner follows viewer (accepted)
+    is_friend: bool = False          # an accepted friend request, either direction
     blocked: bool = False            # either one blocked the other
-    owner_private: bool = False      # the owner's whole account is private (followers must be approved)
+    owner_private: bool = False      # the owner's whole account is private (friends only)
 
     @property
     def is_owner(self) -> bool:
@@ -38,7 +36,7 @@ class Relation:
 
     @property
     def friends(self) -> bool:
-        return self.viewer_id is not None and self.follows and self.followed_by
+        return self.viewer_id is not None and self.is_friend
 
 
 def can_view(visibility: Visibility | str, rel: Relation) -> bool:
@@ -53,7 +51,7 @@ def can_view(visibility: Visibility | str, rel: Relation) -> bool:
         return rel.friends
     # public
     if rel.owner_private:
-        return rel.viewer_id is not None and rel.follows
+        return rel.friends
     return True
 
 

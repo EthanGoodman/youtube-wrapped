@@ -32,6 +32,9 @@ LIMITS: dict[str, Limit] = {
     "reauth_who": Limit(8, 900),
     "totp_who": Limit(8, 900),
     "account_write": Limit(60, 60),      # settings changes per session
+    "social_read": Limit(120, 60),       # search, Explore, friend lists per session
+    "friend_write": Limit(30, 60),       # requests, accepts, blocks per session
+    "friend_requests_day": Limit(100, 86400),   # friend requests one person can send in a day
 }
 
 
