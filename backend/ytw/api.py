@@ -605,6 +605,8 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
     app.state.jobs = sources.add_routes(app, cfg, path_for, release)
     from .steam_signin import add_routes as steam_signin_routes
     steam_signin_routes(app, lambda steam_id: secrets.store().set("STEAM_PROFILE", steam_id))
+    from .connectors.prime_video.whose import add_routes as prime_whose_routes
+    prime_whose_routes(app, lambda: cfg.platform_dir("prime_video"))
 
     from .accounts.api import router as account_router
     # made on the first account request, not at startup: no accounts database or key until someone uses it

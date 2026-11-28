@@ -9,6 +9,7 @@ import { compact, date, num } from "../format";
 import { HubLink } from "../platform";
 import { MainNav } from "../social/parts";
 import { useHiddenApps } from "../components/shelf/hidden";
+import { WhoseLine } from "../sources/Whose";
 import { shelfColors } from "../themes";
 import { headline } from "../components/shelf/Spine";
 import { GROUPS, GUIDES, Guide, REQUEST_ONLY, SHELF_GROUP } from "../sources/guides";
@@ -229,6 +230,7 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
         <div className="flex flex-col gap-5 p-5 sm:p-7" style={{ background: PAPER }}>
           {s.sync && <SyncLine s={s} busy={running} onChange={refresh} onRun={() => run("sync")} />}
           {s.can.upload && <DropZone disabled={running || progress !== null} progress={progress} onFile={upload} file={guide.file} />}
+          {s.id === "prime_video" && <WhoseLine hasData={s.status.has_data} />}
           {s.id === "steam" && <SteamSignIn signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh} />}
           {s.secrets.filter((sec) => !sec.name.endsWith("_REFRESH_TOKEN") && !(s.id === "steam" && sec.name.startsWith("STEAM_")))
             .map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}

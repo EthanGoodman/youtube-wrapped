@@ -36,6 +36,7 @@ from zoneinfo import ZoneInfo
 from ... import db
 from ...imports import ImportRejected, Source
 from ..netflix import ingest as nf
+from . import whose
 
 EXPORT_CSV = "Viewing History.csv"
 COUNTED = frozenset({"Full", "Feature", "Live", "LiveStreaming"})   # not trailers or promos
@@ -227,14 +228,15 @@ def _secs(v: str | None) -> float:
         return 0.0
 
 
-def playbacks(text: str) -> list[tuple[float, float, str, str]]:
-    """(start, seconds watched, export title, normalized title) for every counted playback."""
+def playbacks(text: str) -> list[tuple[float, float, str, str, str]]:
+    """(start, seconds watched, export title, normalized title, device) for every counted playback. The device is
+    only used to apply the person's choice of devices; it isn't stored."""
     out = []
     for r in csv.DictReader(io.StringIO(text)):
         a = _ts(r.get("Playback Start Datetime (UTC)"))
         s = _secs(r.get("Seconds Viewed"))
         if a and a >= EARLIEST and s > 0 and r.get("Material Type Description") in COUNTED:
-            out.append((a, s, r.get("Title") or "", norm(r.get("Title"))))
+            out.append((a, s, r.get("Title") or "", norm(r.get("Title")), whose.device_label(r)))
     return out
 
 
@@ -270,12 +272,19 @@ def ingest(conn: sqlite3.Connection, folder: Path, tz: ZoneInfo) -> dict:
         mine, others, unknown = attribute(plays, items)
     else:                                            # no profile history: the whole account, titles read on their own
         mine, others, unknown = [], 0, 0
+        choices = whose.read_choices(folder)          # the devices and titles the person said were theirs
+        devices = set(choices["devices"]) if choices else None
+        skip = set(choices["skip"]) if choices else set()
         for p in plays:
             kind, show, season, episode = split_export_title(p[2])
+            name = show if kind == "episode" else clean_title(p[2])
+            if (devices is not None and p[4] not in devices) or whose.title_key(kind, show, name) in skip:
+                others += 1
+                continue
             mine.append((p, ProfileItem(p[3], p[0], ACCOUNT, True, kind, show, season, episode, None)))
     mine.sort(key=lambda m: m[0][0])
     rows = []
-    for i, ((start, secs, title, _), it) in enumerate(mine):
+    for i, ((start, secs, title, _, _device), it) in enumerate(mine):
         local = datetime.fromtimestamp(start, timezone.utc).astimezone(tz)
         rows.append(("full", clean_title(title) if it.kind == "movie" else title, it.show, it.season, it.episode, it.kind, local.date().isoformat(), start,
                      round(secs), it.profile, None, None, None,
