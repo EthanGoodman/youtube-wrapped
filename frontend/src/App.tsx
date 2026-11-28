@@ -4,7 +4,7 @@ import { GAME_PLATFORMS, SOCIAL_PLATFORMS } from "./families";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { Hub } from "./pages/Hub";
 import { Sources } from "./pages/Sources";
-import { AccountPage, ForgotPage, LoginPage, ResetPage, SignupPage, VerifyPage } from "./account/AccountPages";
+import { AccountPage, ForgotPage, LoginPage, ResetPage, SignupPage, VerifyPage, WelcomePage } from "./account/AccountPages";
 import { WrappedPage } from "./wrapped/Wrapped";
 import { OverviewPage } from "./overview/OverviewPage";
 import { ShowsOverviewPage } from "./overview/ShowsOverviewPage";
@@ -58,6 +58,7 @@ export function App() {
         <Route path="/forgot" element={<HubPage page={<ForgotPage />} />} />
         <Route path="/reset" element={<HubPage page={<ResetPage />} />} />
         <Route path="/account" element={<HubPage page={<AccountPage />} />} />
+        <Route path="/welcome" element={<HubPage page={<WelcomePage />} />} />
         <Route path="/:platform/*" element={<PlatformApp />} />
       </Routes>
     </>

@@ -75,8 +75,11 @@ function settled(qc: ReturnType<typeof useQueryClient>): Promise<void> {
 
 export function Hub() {
   const q = usePlatforms();
-  const me = useMe();
   const navigate = useNavigate();
+  const me = useMe();
+  useEffect(() => {
+    if (me.data?.user?.needs_username) navigate("/welcome", { replace: true });
+  }, [me.data, navigate]);
   const qc = useQueryClient();
   const phone = useMedia("(max-width: 639px)");
   const tablet = useMedia("(max-width: 1023px)");

@@ -152,6 +152,20 @@ class ChangePasswordBody(BaseModel):
     new_password: str = Field(max_length=1024)
 
 
+class UsernameBody(BaseModel):
+    username: str = Field(max_length=30)
+
+
+def check_username(username: str) -> str:
+    """Lower-cased and valid, or a 422/409 that says why."""
+    name = username.strip().lower()
+    if not USERNAME.match(name) or ".." in name:
+        raise HTTPException(422, "Usernames are 3 to 30 letters, numbers, dots or underscores.")
+    if name in RESERVED:
+        raise HTTPException(409, "That username is taken.")
+    return name
+
+
 class CodeBody(BaseModel):
     code: str = Field(max_length=20)
 
@@ -224,6 +238,7 @@ def user_view(acc: Accounts, user: User) -> dict:
         "has_password": bool(user.password_hash), "two_factor": user.has_2fa,
         "recovery_codes_left": acc.store.recovery_left(user.id) if user.has_2fa else 0,
         "google": any(i["provider"] == "google" for i in acc.store.identities_of(user.id)),
+        "needs_username": not user.username_chosen,
     }
 
 
@@ -433,6 +448,18 @@ def router(acc: Accounts) -> APIRouter:
         _clear_cookies(acc, response)
         return {"detail": "Password changed. Log in with the new one."}
 
+    @r.post("/username")
+    def change_username(body: UsernameBody, request: Request, sess=Depends(writer)):
+        s, u = sess
+        name = check_username(body.username)
+        if name == u.username:
+            acc.store.set_username(u.id, name)            # keeping the suggested one counts as choosing it
+            return {"username": name}
+        if not acc.store.set_username(u.id, name):
+            raise HTTPException(409, "That username is taken.")
+        acc.store.audit(u.id, "username_changed", short_ip(client_ip(request)))
+        return {"username": name}
+
     @r.post("/reauth")
     def reauth(body: PasswordBody, request: Request, sess=Depends(writer)):
         s, u = sess
@@ -590,11 +617,11 @@ def router(acc: Accounts) -> APIRouter:
                 # matching Google address into someone else's account
                 return back("/login", "There's already an account with that email. Log in with your password, "
                                       "then connect Google in your account settings.")
-            user = acc.store.create_user(ident.email, _free_username(acc, ident.email), "")
+            user = acc.store.create_user(ident.email, _free_username(acc, ident.email), "", chosen=False)
             acc.store.mark_verified(user.id)
             acc.store.link_identity("google", ident.sub, user.id, ident.email)
             acc.store.audit(user.id, "signup:google", short_ip(client_ip(request)))
-        resp = back("/")                                       # straight to the shelf, like any login
+        resp = back("/" if user.username_chosen else "/welcome")   # new Google accounts pick a username first
         start_session(acc, request, resp, user, "google")      # a new session counts as a fresh sign-in
         return resp
 

@@ -15,7 +15,7 @@ const TEAL = "#2E6B63";
 
 export interface Me {
   id: string; email: string; username: string; email_verified: boolean; has_password: boolean;
-  two_factor: boolean; recovery_codes_left: number; google: boolean;
+  two_factor: boolean; recovery_codes_left: number; google: boolean; needs_username: boolean;
 }
 
 export function useMe() {
@@ -296,6 +296,59 @@ export function ResetPage() {
   );
 }
 
+/** First Google sign-in: pick the username people will see (a suggestion from the email is filled in). */
+export function WelcomePage() {
+  const me = useMe();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const a = useAction();
+  const [name, setName] = useState<string | null>(null);
+  const u = me.data?.user;
+  useEffect(() => {
+    if (me.data && !me.data.user) navigate("/login", { replace: true });
+  }, [me.data, navigate]);
+  const value = name ?? u?.username ?? "";
+  return (
+    <Frame title="Pick a username">
+      <Paper>
+        <p className="m-0 mb-5 text-[17px]">This is the name people see on your profile. We suggested one from your email; keep it or make it yours. You can change it later.</p>
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          a.run(() => sendJson("POST", "/api/account/username", { username: value }), () => {
+            qc.invalidateQueries({ queryKey: ["me"] }).then(() => navigate("/"));
+          });
+        }}>
+          <Field label="Username" autoComplete="username" required minLength={3} maxLength={30} value={value}
+                 onChange={(e) => setName(e.target.value.toLowerCase())} hint="3 to 30 letters, numbers, dots or underscores." />
+          <Submit busy={a.busy}>That's me</Submit>
+          <Note text={a.msg?.text ?? null} error={a.msg?.error} />
+        </form>
+      </Paper>
+    </Frame>
+  );
+}
+
+/** The username line on the account page, with a quiet way to change it. */
+function UsernameLine({ u, onDone }: { u: Me; onDone: () => void }) {
+  const a = useAction();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(u.username);
+  if (!editing) {
+    return (
+      <p className="m-0 text-[17px]"><strong>@{u.username}</strong>
+        <button type="button" onClick={() => setEditing(true)} className="shelf-focus ml-3 font-shelf-mono text-[12px] uppercase underline underline-offset-4" style={{ color: SOFT }}>Change</button>
+      </p>
+    );
+  }
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); a.run(() => sendJson("POST", "/api/account/username", { username: name }), () => { setEditing(false); onDone(); }); }}>
+      <Field label="Username" autoComplete="username" required minLength={3} maxLength={30} value={name} onChange={(e) => setName(e.target.value.toLowerCase())} />
+      <div className="flex flex-wrap gap-2"><Submit busy={a.busy}>Save</Submit><Btn onClick={() => { setEditing(false); setName(u.username); a.setMsg(null); }}>Cancel</Btn></div>
+      <Note text={a.msg?.text ?? null} error={a.msg?.error} />
+    </form>
+  );
+}
+
 // ------------------------------------------------------------------ account settings
 
 interface Session { current: boolean; created_at: number; last_seen: number; device: string | null }
@@ -325,7 +378,7 @@ export function AccountPage() {
     <Frame title="Your account" wide>
       <div className="grid gap-5 lg:grid-cols-2">
         <Paper title="You">
-          <p className="m-0 text-[17px]"><strong>@{u.username}</strong></p>
+          <UsernameLine u={u} onDone={refresh} />
           <p className="m-0 mt-1 text-[16px]">{u.email} {u.email_verified
             ? <span className="ml-2 px-2 py-0.5 font-shelf-mono text-[11px] uppercase" style={{ background: TEAL, color: PAPER }}>Confirmed</span>
             : <ResendVerify email={u.email} />}</p>

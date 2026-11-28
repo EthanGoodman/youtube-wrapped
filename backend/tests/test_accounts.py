@@ -479,3 +479,50 @@ def test_run_py_ignores_forwarded_headers():
     from pathlib import Path
     src = (Path(__file__).resolve().parents[2] / "run.py").read_text(encoding="utf-8")
     assert "proxy_headers=False" in src
+
+
+# ------------------------------------------------------------------ picking a username
+
+def test_new_google_accounts_pick_their_username(env):
+    signup(env, email="taken@example.com", username="grace")       # "grace" is taken by someone else
+    r = google_login(env, {})
+    assert r.headers["location"] == "/welcome"
+    me = env.get("/api/account/me").json()["user"]
+    assert me["needs_username"] and me["username"].startswith("grace") and me["username"] != "grace"
+    h = csrf(env)
+    assert env.post("/api/account/username", json={"username": "grace"}, headers=h).status_code == 409    # someone has it
+    assert env.post("/api/account/username", json={"username": "admin"}, headers=h).status_code == 409    # reserved
+    assert env.post("/api/account/username", json={"username": "x"}, headers=h).status_code == 422
+    assert env.post("/api/account/username", json={"username": "Grace.Hopper"}, headers=h).json()["username"] == "grace.hopper"
+    me = env.get("/api/account/me").json()["user"]
+    assert me["username"] == "grace.hopper" and not me["needs_username"]
+    env.post("/api/account/logout", headers=csrf(env))
+    assert google_login(env, {}).headers["location"] == "/"            # asked only once
+
+
+def test_keeping_the_suggested_username_counts_as_choosing_it(env):
+    google_login(env, {})
+    name = env.get("/api/account/me").json()["user"]["username"]
+    assert env.post("/api/account/username", json={"username": name}, headers=csrf(env)).status_code == 200
+    assert not env.get("/api/account/me").json()["user"]["needs_username"]
+
+
+def test_email_signups_already_chose_a_username(env):
+    signup(env)
+    login(env)
+    assert env.get("/api/account/me").json()["user"]["needs_username"] is False
+    assert env.post("/api/account/username", json={"username": "ada2"}).status_code == 403      # CSRF still applies
+
+
+def test_older_accounts_databases_get_the_new_column(tmp_path):
+    import sqlite3
+    old = tmp_path / "accounts.db"
+    c = sqlite3.connect(old)
+    c.execute("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, username TEXT NOT NULL UNIQUE, "
+              "password_hash TEXT NOT NULL, email_verified_at REAL, totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER, "
+              "created_at REAL NOT NULL, password_changed_at REAL NOT NULL)")
+    c.execute("INSERT INTO users VALUES ('u1','a@example.com','ada','h',NULL,NULL,NULL,NULL,1,1)")
+    c.commit()
+    c.close()
+    s = Store(old)
+    assert s.user("u1").username_chosen == 1 and s.user("u1").username == "ada"

@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS users (
     totp_pending        BLOB,                      -- sealed secret during 2FA setup, before it's confirmed
     totp_last_step      INTEGER,
     created_at          REAL NOT NULL,
-    password_changed_at REAL NOT NULL
+    password_changed_at REAL NOT NULL,
+    username_chosen     INTEGER NOT NULL DEFAULT 1    -- 0 = picked for them (Google sign-up), ask once
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash  TEXT PRIMARY KEY,                  -- sha256 of the cookie value; the value itself is never stored
@@ -78,6 +79,7 @@ class User:
     totp_last_step: int | None
     created_at: float
     password_changed_at: float
+    username_chosen: int = 1
 
     @property
     def has_2fa(self) -> bool:
@@ -106,6 +108,9 @@ class Store:
             if str(path) != ":memory:":
                 self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.executescript(SCHEMA)
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(users)")}
+            if "username_chosen" not in cols:          # databases made before this column existed
+                self.conn.execute("ALTER TABLE users ADD COLUMN username_chosen INTEGER NOT NULL DEFAULT 1")
 
     def _one(self, sql: str, args: tuple = ()) -> sqlite3.Row | None:
         with self.lock:
@@ -116,12 +121,12 @@ class Store:
             return self.conn.execute(sql, args).rowcount
 
     # -- users ---------------------------------------------------------------------------------
-    def create_user(self, email: str, username: str, password_hash: str) -> User:
+    def create_user(self, email: str, username: str, password_hash: str, chosen: bool = True) -> User:
         now = time.time()
         uid = uuid.uuid4().hex
         with self.lock:
-            self.conn.execute("INSERT INTO users (id, email, username, password_hash, created_at, password_changed_at) "
-                              "VALUES (?,?,?,?,?,?)", (uid, email, username, password_hash, now, now))
+            self.conn.execute("INSERT INTO users (id, email, username, password_hash, created_at, password_changed_at, username_chosen) "
+                              "VALUES (?,?,?,?,?,?,?)", (uid, email, username, password_hash, now, now, int(chosen)))
         return self.user(uid)
 
     def user(self, user_id: str) -> User | None:
@@ -137,6 +142,14 @@ class Store:
         e = self._one("SELECT 1 FROM users WHERE email = ?", (email,)) is not None
         u = self._one("SELECT 1 FROM users WHERE username = ?", (username,)) is not None
         return e, u
+
+    def set_username(self, user_id: str, username: str) -> bool:
+        """False if someone else has it (the UNIQUE constraint decides, so two people can't race to it)."""
+        try:
+            self._run("UPDATE users SET username = ?, username_chosen = 1 WHERE id = ?", (username, user_id))
+            return True
+        except sqlite3.IntegrityError:
+            return False
 
     def set_password(self, user_id: str, password_hash: str) -> None:
         self._run("UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?", (password_hash, time.time(), user_id))
