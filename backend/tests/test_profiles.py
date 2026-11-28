@@ -222,10 +222,10 @@ def test_replacing_or_deleting_removes_the_old_picture(env):
 
 # ------------------------------------------------------------------ the top shelf and the year shelf
 
-def test_top_shelf_holds_one_favorite_from_each_app(env):
+def test_top_shelf_holds_one_favorite_of_each_kind(env):
     favs = [{"kind": k, "title": f"{k} {i}", "platform": pid} for i, (k, pid) in
-            enumerate([("show", "netflix"), ("game", "steam"), ("album", "spotify"), ("game", "epic"),
-                       ("show", "crunchyroll"), ("game", "playstation"), ("channel", "youtube"), ("movie", "prime_video")])]
+            enumerate([("show", "crunchyroll"), ("movie", "netflix"), ("game", "allgames"), ("song", "spotify"),
+                       ("album", "spotify"), ("artist", "spotify"), ("channel", "youtube")])]
     assert save(env, favorites=favs).status_code == 200
     got = stranger(env).get("/api/profiles/ada").json()["favorites"]
     assert [f["title"] for f in got] == [f["title"] for f in favs]          # in the order the owner set
@@ -278,10 +278,12 @@ def test_avif_pictures_work(env):
     assert out.format == "WEBP" and out.size == (400, 400)      # re-saved like every other picture
 
 
-def test_one_favorite_per_app(env):
-    one_each = [{"kind": "show", "title": "Severance", "platform": "netflix"}, {"kind": "game", "title": "Apex", "platform": "steam"},
-                {"kind": "album", "title": "Viva La Vida", "platform": "spotify"}]
-    assert save(env, favorites=one_each).status_code == 200
-    two_netflix = one_each + [{"kind": "movie", "title": "Dune", "platform": "netflix"}]
-    r = save(env, favorites=two_netflix)
-    assert r.status_code == 422 and "One favorite per app" in r.text
+def test_one_favorite_per_kind(env):
+    one_each = [{"kind": "show", "title": "Severance", "platform": "netflix"}, {"kind": "movie", "title": "Dune", "platform": "netflix"},
+                {"kind": "album", "title": "Viva La Vida", "platform": "spotify"}, {"kind": "song", "title": "Clocks", "platform": "spotify"}]
+    assert save(env, favorites=one_each).status_code == 200       # same app twice is fine
+    two_shows = one_each + [{"kind": "show", "title": "Frieren", "platform": "crunchyroll"}]
+    r = save(env, favorites=two_shows)
+    assert r.status_code == 422 and "One favorite per kind" in r.text
+    no_kind = [{"title": "Severance", "platform": "netflix"}]
+    assert save(env, favorites=no_kind).status_code == 422

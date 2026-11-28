@@ -237,11 +237,11 @@ def router(acc: Accounts, prof: Profiles) -> APIRouter:
     def save_profile(body: ProfileBody, request: Request, sess=Depends(owner_session)):
         s, u = sess
         favorites = []
-        apps_used = [f.platform for f in body.favorites]
-        if len(set(apps_used)) != len(apps_used):
-            raise HTTPException(422, "One favorite per app.")
+        kinds_used = [f.kind for f in body.favorites]
+        if len(set(kinds_used)) != len(kinds_used):
+            raise HTTPException(422, "One favorite per kind.")
         for fav in body.favorites:
-            if fav.kind is not None and fav.kind not in FAVORITE_KINDS:
+            if fav.kind not in FAVORITE_KINDS:
                 raise HTTPException(422, f"Unknown favorite: {fav.kind}")
             if not _known(fav.platform):
                 raise HTTPException(422, "Unknown app on a favorite.")

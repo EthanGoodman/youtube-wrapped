@@ -1,11 +1,11 @@
 /* A person's profile at /@username, drawn as their bookcase:
-   - the top shelf: three app books plus one favorite from each app, standing face-out with its real cover
+   - the top shelf: your favorite show, movie, game, song, album, artist and channel
    - the trophy shelf: medals counted from exact lifetime totals (nothing estimated, nothing invented)
    The collection's size (Shelf, Bookcase, Library, Archive) follows lifetime hours. Below it, cream library cards.
    The server decides what each viewer may see; the page only shows what it's sent. Your own profile is the
    editor: change things where they are and save from the bar at the bottom. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, PlatformSummary, TopResponse, appToken, csrfToken, getJson, sendJson, usePlatforms } from "../api";
 import { compact, num } from "../format";
 import { HubLink } from "../platform";
@@ -34,21 +34,23 @@ interface Profile {
   visibility?: Record<string, Vis>; banner_apps?: string[];
 }
 
-/** Each app gives one favorite; these are the kinds it can be, and which top list to read. */
-const KIND_INFO: Record<Kind, { label: string; path: string; square: boolean }> = {
-  show: { label: "Shows", path: "top/channels", square: false },
-  movie: { label: "Movies", path: "top/movies", square: false },
-  game: { label: "Games", path: "top/channels", square: false },
-  album: { label: "Albums", path: "top/albums", square: true },
-  song: { label: "Songs", path: "top/videos", square: true },
-  artist: { label: "Artists", path: "top/channels", square: true },
-  channel: { label: "Channels", path: "top/channels", square: true },
+/** One favorite per kind (your favorite game, show, song…), picked from every app that has that kind. */
+const KINDS: Kind[] = ["show", "movie", "game", "song", "album", "artist", "channel"];
+const KIND_INFO: Record<Kind, { label: string; one: string; path: string; square: boolean; sources: string[]; color: { bg: string; fg: string } }> = {
+  show: { label: "Shows", one: "show", path: "top/channels", square: false, sources: ["netflix", "crunchyroll", "prime_video"], color: { bg: RED, fg: "#fff" } },
+  movie: { label: "Movies", one: "movie", path: "top/movies", square: false, sources: ["netflix", "prime_video"], color: { bg: MUSTARD, fg: INK } },
+  game: { label: "Games", one: "game", path: "top/channels", square: false, sources: ["allgames", "steam", "playstation", "epic"], color: { bg: "#2A4FA0", fg: "#fff" } },
+  song: { label: "Songs", one: "song", path: "top/videos", square: true, sources: ["spotify"], color: { bg: TEAL, fg: "#fff" } },
+  album: { label: "Albums", one: "album", path: "top/albums", square: true, sources: ["spotify"], color: { bg: "#7A5C99", fg: "#fff" } },
+  artist: { label: "Artists", one: "artist", path: "top/channels", square: true, sources: ["spotify"], color: { bg: "#A8366B", fg: "#fff" } },
+  channel: { label: "Channels", one: "YouTube channel", path: "top/channels", square: true, sources: ["youtube"], color: { bg: CREAM, fg: INK } },
 };
-const APP_KINDS: Record<string, Kind[]> = {
-  netflix: ["show", "movie"], prime_video: ["show", "movie"], crunchyroll: ["show"],
-  spotify: ["album", "song", "artist"], youtube: ["channel"],
-  steam: ["game"], epic: ["game"], playstation: ["game"],
-};
+/** Where a kind's choices come from: games use the combined All games list when there is one (each game once). */
+function sourcesFor(kind: Kind, platforms: PlatformSummary[]): string[] {
+  const have = new Set(platforms.filter((x) => x.has_data).map((x) => x.id));
+  const ids = KIND_INFO[kind].sources.filter((id) => have.has(id));
+  return kind === "game" && ids.includes("allgames") ? ["allgames"] : ids.filter((id) => id !== "allgames");
+}
 const VIS_LABEL: Record<Vis, string> = { public: "Everyone", friends: "Friends", private: "Only me" };
 
 /** How big your collection is, from lifetime hours: exact thresholds, so it only ever says what's true. */
@@ -192,6 +194,19 @@ function OwnProfile({ p }: { p: Profile }) {
     }
   }
 
+  /** Picking or removing a favorite saves right away (like the profile picture); other edits wait for Save. */
+  async function saveFavorites(favorites: Favorite[]) {
+    setD((x) => ({ ...x, favorites }));
+    setNote(null);
+    try {
+      await sendJson("PUT", "/api/profile", { ...saved, favorites, display_name: saved.display_name.trim() || null, bio: saved.bio.trim() || null });
+      setSaved((x) => ({ ...x, favorites }));
+      qc.invalidateQueries({ queryKey: ["profile"] });
+    } catch (e) {
+      setNote({ text: e instanceof ApiError ? e.message : "Couldn't save that pick. Try again.", error: true });
+    }
+  }
+
   async function upload(file: File) {
     setNote(null);
     const res = await fetch("/api/profile/avatar", {
@@ -210,7 +225,7 @@ function OwnProfile({ p }: { p: Profile }) {
   };
   return (
     <div className={barShown ? "pb-24" : ""}>
-      <Shelf p={view} edit={{ d, setD, mine, apps, upload }} />
+      <Shelf p={view} edit={{ d, setD, setFavorites: saveFavorites, mine, all: platforms, apps, upload }} />
       {/* only there while there's something to save (or a save that failed); slides away once it's saved or undone */}
       <div aria-hidden={!barShown}
            className="fixed inset-x-0 bottom-0 z-40 border-t-[3px] pb-[env(safe-area-inset-bottom)] motion-reduce:!transition-none"
@@ -237,7 +252,7 @@ function OwnProfile({ p }: { p: Profile }) {
 }
 
 interface Edit {
-  d: Draft; setD: (d: Draft) => void; mine: PlatformSummary[]; apps: ProfileApp[]; upload: (f: File) => void;
+  d: Draft; setD: (d: Draft) => void; setFavorites: (f: Favorite[]) => void; mine: PlatformSummary[]; all: PlatformSummary[]; apps: ProfileApp[]; upload: (f: File) => void;
 }
 
 /** The profile itself. With `edit`, the owner's controls show in place. */
@@ -249,7 +264,7 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
   const vis = (key: string): Vis => edit?.d.visibility[key] ?? "public";
   const setVis = (key: string, v: Vis) => edit && edit.setD({ ...edit.d, visibility: { ...edit.d.visibility, [key]: v } });
   const hiddenAll = !edit && p.favorites === null && p.apps === null && p.years === null;
-  const showTop = p.banner.length > 0 || (p.favorites?.length ?? 0) > 0 || !!edit;
+  const showTop = (p.favorites?.length ?? 0) > 0 || !!edit;
 
   return (
     <>
@@ -267,23 +282,21 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
 
           {showTop && p.favorites !== null && (
             <ShelfRow label="Top shelf" binding={binding} control={edit && <VisPicker dark value={vis("favorites")} onChange={(v) => setVis("favorites", v)} label="Who sees your top shelf" />}>
-              {p.banner.map((a) => <AppBook key={a.id} a={a} />)}
               {edit ? (
-                // your own shelf: one slot per app, in shelf order (biggest first)
-                pickApps(edit.apps).map((a) => {
-                  const f = edit.d.favorites.find((x) => x.platform === a.id);
+                // your own shelf: one slot per kind you have something for
+                KINDS.filter((k) => sourcesFor(k, edit.all).length).map((k) => {
+                  const f = edit.d.favorites.find((x) => x.kind === k);
                   const setPick = (v: Favorite | null) => {
-                    const rest = edit.d.favorites.filter((x) => x.platform !== a.id);
-                    const order = pickApps(edit.apps).map((x) => x.id);
+                    const rest = edit.d.favorites.filter((x) => x.kind !== k);
                     const next = v ? [...rest, v] : rest;
-                    edit.setD({ ...edit.d, favorites: next.sort((x, y) => order.indexOf(x.platform) - order.indexOf(y.platform)) });
+                    edit.setFavorites(next.sort((x, y) => KINDS.indexOf(x.kind as Kind) - KINDS.indexOf(y.kind as Kind)));
                   };
+                  const sources = sourcesFor(k, edit.all);
                   return f
-                    ? <Cover key={a.id} f={f} app={a.name} onRemove={() => setPick(null)} onChange={(v) => setPick(v)} />
-                    : <AddFavorite key={a.id} app={a} onPick={setPick} />;
+                    ? <Cover key={k} f={f} sources={sources} onRemove={() => setPick(null)} onChange={(v) => setPick(v)} />
+                    : <AddFavorite key={k} kind={k} sources={sources} onPick={setPick} />;
                 })
-              ) : (p.favorites ?? []).map((f, i) => <Cover key={`${f.platform}-${i}`} f={f} />)}
-              {edit && <BannerChooser edit={edit} />}
+              ) : (p.favorites ?? []).map((f, i) => <Cover key={`${f.kind}-${i}`} f={f} />)}
             </ShelfRow>
           )}
 
@@ -417,40 +430,26 @@ function ShelfRow({ label, binding, control, children }: { label: string; bindin
   );
 }
 
-function AppBook({ a }: { a: ProfileApp }) {
-  const c = shelfColors([a.id])[a.id];
-  return (
-    <div className="flex h-[210px] w-[66px] shrink-0 flex-col items-center justify-between py-3 sm:w-[78px]" style={{ background: c.bg, color: c.fg }} title={`${a.name}: ${hoursText(a)}`}>
-      {/* the number, then what it counts: hours, or likes for a social app */}
-      <span className="flex flex-col items-center text-center leading-none">
-        <span className="font-shelf-display text-[17px]">{a.hours != null ? num(Math.round(a.hours)) : compact(a.count ?? 0)}</span>
-        <span className="mt-0.5 font-shelf-mono text-[10px] uppercase">{a.hours != null ? "hrs" : a.unit ?? ""}</span>
-      </span>
-      <span className="shelf-vertical font-shelf-display text-[34px] uppercase leading-none">{a.name}</span>
-    </div>
-  );
-}
-
-/** Apps that can give a favorite, biggest first. */
-const pickApps = (apps: ProfileApp[]) => [...apps].filter((a) => APP_KINDS[a.id]).sort((x, y) => (y.hours ?? -1) - (x.hours ?? -1));
-
 /** A favorite standing face-out with its real cover: posters for shows, movies and games, square art for
  *  albums, songs, artists and channels. On your own shelf, click it to pick another or take it off. */
-function Cover({ f, app, onRemove, onChange }: { f: Favorite; app?: string; onRemove?: () => void; onChange?: (v: Favorite) => void }) {
+function Cover({ f, sources, onRemove, onChange }: { f: Favorite; sources?: string[]; onRemove?: () => void; onChange?: (v: Favorite) => void }) {
   const c = shelfColors([f.platform])[f.platform];
   const square = !!f.kind && KIND_INFO[f.kind as Kind]?.square;
+  const round = f.kind === "channel";      // YouTube profile pictures are circles
   const [open, setOpen] = useState(false);
   const art = (
-    <div className={`${square ? "aspect-square" : "aspect-[2/3]"} w-full overflow-hidden border-2`} style={{ borderColor: CREAM, background: c.bg }}>
+    <div className={`${square ? "aspect-square" : "aspect-[2/3]"} ${round ? "rounded-full" : ""} w-full overflow-hidden border-2`} style={{ borderColor: CREAM, background: c.bg }}>
       {f.image ? <img src={f.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
         : <span className="flex h-full items-center justify-center p-2 text-center font-shelf-display text-[22px] uppercase leading-none" style={{ color: c.fg }}>{f.title}</span>}
     </div>
   );
   return (
+    <>
     <figure className="group relative m-0 w-[118px] shrink-0 sm:w-[132px]" title={f.subtitle ? `${f.title} · ${f.subtitle}` : f.title}>
       {onChange ? (
-        <button type="button" onClick={() => setOpen(true)} aria-label={`Change your ${app} pick (${f.title})`} className="shelf-focus block w-full">{art}</button>
+        <button type="button" onClick={() => setOpen(true)} aria-label={`Change your favorite ${f.kind ? KIND_INFO[f.kind as Kind].one : ""} (${f.title})`} className="shelf-focus block w-full">{art}</button>
       ) : art}
+      {f.kind && <span className="absolute left-1 top-1 px-1.5 py-0.5 font-shelf-mono text-[9px] uppercase leading-none" style={{ background: KIND_INFO[f.kind as Kind].color.bg, color: KIND_INFO[f.kind as Kind].color.fg }}>{KIND_INFO[f.kind as Kind].one}</span>}
       <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 translate-y-1 bg-[#141312]/90 px-2 py-1 font-shelf-mono text-[10px] uppercase leading-tight opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100" style={{ color: CREAM }}>
         {f.title}
       </figcaption>
@@ -459,8 +458,9 @@ function Cover({ f, app, onRemove, onChange }: { f: Favorite; app?: string; onRe
                 className="shelf-focus absolute right-1 top-1 h-7 w-7 rounded-full border-2 font-shelf-display text-[18px] leading-none sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                 style={{ borderColor: INK, background: CREAM, color: INK }}>×</button>
       )}
-      {open && onChange && app && <PickModal app={{ id: f.platform, name: app }} onPick={(v) => { onChange(v); setOpen(false); }} onClose={() => setOpen(false)} />}
     </figure>
+    {open && onChange && f.kind && sources && <PickModal kind={f.kind as Kind} sources={sources} onPick={(v) => { onChange(v); setOpen(false); }} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -494,129 +494,87 @@ const SEARCH_ALL = 1000;         // the server's most per request
 /** "Rocket League®" -> "Rocket League": store trademark symbols aren't part of the name. */
 const cleanTitle = (t: string) => t.replace(/[™®©]/g, "").replace(/\s{2,}/g, " ").trim();
 
-/** An app's empty slot on your own shelf: "+ your Netflix pick", in that app's color. */
-function AddFavorite({ app, onPick }: { app: ProfileApp; onPick: (f: Favorite) => void }) {
+/** An empty slot on your own shelf: "+ Favorite game", in that kind's color. */
+function AddFavorite({ kind, sources, onPick }: { kind: Kind; sources: string[]; onPick: (f: Favorite) => void }) {
   const [open, setOpen] = useState(false);
-  const c = shelfColors([app.id])[app.id];
+  const info = KIND_INFO[kind];
   return (
     <div className="relative shrink-0">
       <button type="button" onClick={() => setOpen(true)}
-              className="shelf-focus flex aspect-[2/3] w-[118px] flex-col items-center justify-center gap-2 border-[3px] border-dashed px-2 sm:w-[132px]"
-              style={{ borderColor: c.bg === CREAM || c.bg === "#EDE7DC" ? MUTED : c.bg, color: CREAM }}>
-        <span className="flex h-11 w-11 items-center justify-center rounded-full font-shelf-display text-[30px] leading-none" style={{ background: c.bg, color: c.fg }}>+</span>
-        <span className="text-center font-shelf-mono text-[11px] uppercase leading-tight">Your {app.name} pick</span>
+              className={`shelf-focus flex ${info.square ? "aspect-square" : "aspect-[2/3]"} ${kind === "channel" ? "rounded-full" : ""} w-[118px] flex-col items-center justify-center gap-2 border-[3px] border-dashed px-2 sm:w-[132px]`}
+              style={{ borderColor: info.color.bg === CREAM ? MUTED : info.color.bg, color: CREAM }}>
+        <span className="flex h-11 w-11 items-center justify-center rounded-full font-shelf-display text-[30px] leading-none" style={{ background: info.color.bg, color: info.color.fg }}>+</span>
+        <span className="text-center font-shelf-mono text-[11px] uppercase leading-tight">Favorite {info.one}</span>
       </button>
-      {open && <PickModal app={app} onPick={(f) => { onPick(f); setOpen(false); }} onClose={() => setOpen(false)} />}
+      {open && <PickModal kind={kind} sources={sources} onPick={(f) => { onPick(f); setOpen(false); }} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
-/** Pick one thing from one app: its kinds as tabs, 40 at a time (40 more at the bottom), search covers all. */
-function PickModal({ app, onPick, onClose }: { app: { id: string; name: string }; onPick: (f: Favorite) => void; onClose: () => void }) {
-  const kinds = APP_KINDS[app.id] ?? [];
-  const [kind, setKind] = useState<Kind>(kinds[0]);
+/** Pick your favorite of one kind from every app that has it: one A to Z list, each title once,
+ *  40 at a time (40 more at the bottom); search covers everything. */
+function PickModal({ kind, sources, onPick, onClose }: { kind: Kind; sources: string[]; onPick: (f: Favorite) => void; onClose: () => void }) {
   const [filter, setFilter] = useState("");
   const [pages, setPages] = useState(1);
   const searching = filter.trim().length > 0;
-  const want = searching ? SEARCH_ALL : PAGE * pages;
-  useEffect(() => { setPages(1); }, [kind]);
   const info = KIND_INFO[kind];
-  const q = useQuery<{ items: Candidate[]; more: boolean }>({
-    queryKey: ["fav-candidates", app.id, kind, want],
-    placeholderData: keepPreviousData,
+  const q = useQuery<Candidate[]>({
+    queryKey: ["fav-candidates", kind, sources.join(",")],
     queryFn: async () => {
-      const res = await getJson<TopResponse>(`/api/${info.path}?platform=${app.id}&range=all&limit=${want}`);
+      const lists = await Promise.all(sources.map(async (id) => {
+        const res = await getJson<TopResponse>(`/api/${info.path}?platform=${id}&range=all&limit=${SEARCH_ALL}`);
+        return res.items.map((i) => {
+          const extra = i as unknown as Record<string, string | null | undefined>;
+          const byline = kind === "song" || kind === "album" ? extra.artist ?? i.channel ?? null : null;
+          return { kind, title: cleanTitle(i.title ?? ""), subtitle: byline, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: id, time_s: i.time_s };
+        });
+      }));
       const seen = new Set<string>();
-      const items = res.items.map((i) => {
-        const extra = i as unknown as Record<string, string | null | undefined>;
-        const byline = kind === "song" || kind === "album" ? extra.artist ?? i.channel ?? null : null;
-        return { kind, title: cleanTitle(i.title ?? ""), subtitle: byline, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: app.id };
-      }).filter((x) => {
+      return lists.flat().sort((a, b) => b.time_s - a.time_s).filter((x) => {     // the most-played copy of a title wins
         const key = x.title.toLowerCase().replace(/[^a-z0-9]+/g, "");
         if (!x.title || seen.has(key)) return false;
         seen.add(key);
         return true;
-      });
-      return { items, more: res.items.length >= want };
+      }).map(({ time_s: _t, ...c }) => c)
+        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
     },
   });
-  const shown = (q.data?.items ?? []).filter((x) => x.title.toLowerCase().includes(filter.trim().toLowerCase()));
-  const canMore = !searching && !!q.data?.more && !q.isFetching;
+  const needle = filter.trim().toLowerCase();
+  const matches = (q.data ?? []).filter((x) => `${x.title} ${x.subtitle ?? ""}`.toLowerCase().includes(needle));   // songs and albums: by artist too
+  const shown = searching ? matches : matches.slice(0, PAGE * pages);
+  const more = !searching && matches.length > shown.length;
   const asked = useRef(false);
-  useEffect(() => { asked.current = false; }, [q.data]);
+  useEffect(() => { asked.current = false; }, [pages]);
   const onScroll = (e: React.UIEvent<HTMLUListElement>) => {
     const el = e.currentTarget;
-    if (canMore && !asked.current && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) {
+    if (more && !asked.current && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) {
       asked.current = true;
       setPages((n) => n + 1);
     }
   };
   return (
-    <Modal title={`Your ${app.name} pick`} onClose={onClose} tall>
-      {kinds.length > 1 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {kinds.map((k) => (
-            <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={kind === k}
-                    className="shelf-focus h-8 shrink-0 border-2 px-3 font-shelf-display text-[17px] uppercase leading-none"
-                    style={{ borderColor: INK, background: kind === k ? INK : "transparent", color: kind === k ? PAPER : INK }}>{KIND_INFO[k].label}</button>
-          ))}
-        </div>
-      )}
-      <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Search everything on ${app.name}…`} aria-label="Search"
+    <Modal title={`Favorite ${info.one}`} onClose={onClose} tall>
+      <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={(kind === "song" || kind === "album") ? "Search by title or artist…" : "Search everything you've played…"} aria-label="Search"
              className="shelf-focus mt-3 h-10 w-full border-2 px-3 text-[15px] outline-none" style={{ borderColor: INK, background: CARD }} />
       <ul onScroll={onScroll} className="m-0 mt-2 min-h-0 flex-1 list-none overflow-auto p-0">
         {q.isLoading && <li className="py-2 text-[14px]">Loading…</li>}
-        {!q.isLoading && searching && !q.isFetching && !shown.length && <li className="py-2 text-[14px]" style={{ color: SOFT }}>Nothing you've played matches that.</li>}
+        {!q.isLoading && searching && !shown.length && <li className="py-2 text-[14px]" style={{ color: SOFT }}>Nothing you've played matches that.</li>}
         {shown.map((x, i) => (
           <li key={`${x.title}-${i}`}>
             <button type="button" onClick={() => onPick(x)} className="shelf-focus flex w-full items-center gap-3 px-1 py-1.5 text-left hover:bg-[#EDE3D0]">
-              {x.image ? <img src={x.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`${info.square ? "h-10 w-10" : "h-12 w-9"} shrink-0 object-cover`} />
-                : <span className={`${info.square ? "h-10 w-10" : "h-12 w-9"} shrink-0`} style={{ background: "#E3D8C2" }} />}
+              {x.image ? <img src={x.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`${info.square ? "h-10 w-10" : "h-12 w-9"} ${kind === "channel" ? "rounded-full" : ""} shrink-0 object-cover`} />
+                : <span className={`${info.square ? "h-10 w-10" : "h-12 w-9"} ${kind === "channel" ? "rounded-full" : ""} shrink-0`} style={{ background: "#E3D8C2" }} />}
               <span className="min-w-0"><span className="block truncate text-[15px] font-bold">{x.title}</span>{x.subtitle && <span className="block truncate text-[13px]" style={{ color: SOFT }}>{x.subtitle}</span>}</span>
             </button>
           </li>
         ))}
-        {!searching && q.data?.more && (
+        {more && (
           <li className="py-3 text-center font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>
-            {q.isFetching ? "Loading more…" : <button type="button" onClick={() => setPages((n) => n + 1)} className="shelf-focus underline underline-offset-4">Load 40 more</button>}
+            <button type="button" onClick={() => setPages((n) => n + 1)} className="shelf-focus underline underline-offset-4">Load 40 more</button>
           </li>
         )}
       </ul>
     </Modal>
-  );
-}
-
-function BannerChooser({ edit }: { edit: Edit }) {
-  const [open, setOpen] = useState(false);
-  const toggle = (id: string) => {
-    const b = edit.d.banner_apps;
-    edit.setD({ ...edit.d, banner_apps: b.includes(id) ? b.filter((x) => x !== id) : b.length < 3 ? [...b, id] : b });
-  };
-  return (
-    <div className="relative shrink-0 self-stretch">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-              className="shelf-focus flex h-full min-h-[120px] w-[66px] items-center justify-center border-[3px] border-dashed"
-              style={{ borderColor: MUTED, color: MUTED }}>
-        <span className="shelf-vertical font-shelf-mono text-[11px] uppercase">{edit.d.banner_apps.length ? "Change books" : "+ App books"}</span>
-      </button>
-      {open && (
-        <Modal title="Up to 3 app books" onClose={() => setOpen(false)}>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {edit.mine.map((x) => {
-              const on = edit.d.banner_apps.includes(x.id);
-              return (
-                <button key={x.id} type="button" onClick={() => toggle(x.id)} aria-pressed={on}
-                        className="shelf-focus h-10 border-2 px-3 font-shelf-display text-[19px] uppercase leading-none"
-                        style={{ borderColor: INK, background: on ? MUSTARD : "transparent", opacity: !on && edit.d.banner_apps.length >= 3 ? 0.35 : 1 }}>
-                  {on ? `${edit.d.banner_apps.indexOf(x.id) + 1} · ` : ""}{x.name}
-                </button>
-              );
-            })}
-          </div>
-          <button type="button" onClick={() => setOpen(false)} className="shelf-focus mt-5 h-11 self-start px-6 text-[15px] font-bold" style={{ background: INK, color: PAPER }}>Done</button>
-        </Modal>
-      )}
-    </div>
   );
 }
 
