@@ -42,6 +42,10 @@ function ago(iso: string | null): string {
 /** One entry on the page: an app that can import (a source) or one still coming (a planned platform). */
 interface Entry { id: string; name: string; group: string; source?: DataSource; planned?: PlatformSummary; platform?: PlatformSummary }
 
+/** The only keys a person ever enters: their own sign-ins. Everything else (TMDB, YouTube, Steam, Last.fm keys)
+ *  is the site's own setting and never shown. */
+const PERSONAL_SIGN_INS = new Set(["CRUNCHYROLL_ETP_RT", "PSN_NPSSO", "EPIC_AUTH_CODE"]);
+
 /** The guide for an app; with no steps of its own, the connector's steps. */
 function guideFor(id: string, steps: string[]): Guide {
   const g = GUIDES[id];
@@ -232,7 +236,7 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
           {s.can.upload && <DropZone disabled={running || progress !== null} progress={progress} onFile={upload} file={guide.file} />}
           {s.id === "prime_video" && <WhoseLine hasData={s.status.has_data} />}
           {s.id === "steam" && <SteamSignIn signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh} />}
-          {s.secrets.filter((sec) => !sec.name.endsWith("_REFRESH_TOKEN") && !(s.id === "steam" && sec.name.startsWith("STEAM_")))
+          {s.secrets.filter((sec) => PERSONAL_SIGN_INS.has(sec.name))
             .map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}
 
           <div className="flex flex-wrap items-center gap-2">
