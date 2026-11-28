@@ -640,7 +640,7 @@ function AppsRecord({ apps, edit, vis, setVis }: { apps: ProfileApp[]; edit?: Ed
 
 /* The road through the collection sizes: along the top, round a bend, back across the middle, round
    another bend, and out along the bottom. */
-const ROAD = { left: 44, right: 316, inL: 88, end: 360, top: 62, r: 52 };
+const ROAD = { left: 44, right: 316, inL: 84, end: 316, top: 62, r: 52 };
 const ROW = (n: number) => ROAD.top + 2 * ROAD.r * n;
 const ROAD_SEGS = [
   { kind: "line" as const, from: ROAD.left, to: ROAD.right, y: ROW(0) },
@@ -670,11 +670,11 @@ function roadPoint(d: number): { x: number; y: number; seg: number } {
 const SEG_START = ROAD_SEGS.map((_, i) => ROAD_SEGS.slice(0, i).reduce((t, g) => t + segLen(g), 0));
 const STOP_AT = [
   0,
-  SEG_START[0] + segLen(ROAD_SEGS[0]) * 0.6,
+  SEG_START[0] + segLen(ROAD_SEGS[0]) / 2,
   SEG_START[1] + segLen(ROAD_SEGS[1]) / 2,
   SEG_START[2] + segLen(ROAD_SEGS[2]) / 2,
   SEG_START[3] + segLen(ROAD_SEGS[3]) / 2,
-  SEG_START[4] + segLen(ROAD_SEGS[4]) * 0.45,
+  SEG_START[4] + segLen(ROAD_SEGS[4]) / 2,
   ROAD_LEN,
 ];
 
@@ -725,7 +725,7 @@ function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>
           {next && <circle r={5} fill={CREAM} stroke={INK} strokeWidth={2.5} />}
         </g>
       </svg>
-      <p className="m-0 mt-1 font-shelf-mono text-[12px] uppercase">
+      <p className="m-0 mt-4 font-shelf-mono text-[12px] uppercase">
         {next ? `${num(Math.ceil(next.from - total))} hrs to ${next.name}` : "The biggest collection there is."}
       </p>
     </>
