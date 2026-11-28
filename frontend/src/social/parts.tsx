@@ -40,7 +40,7 @@ export function MainNav({ shelf = true }: { shelf?: boolean }) {
 // ------------------------------------------------------------------ the friend button
 
 /** Add friend / Requested / Accept / Friends ▾, plus a ⋯ menu to block. `dark` for the night header. */
-export function RelationButton({ username, relationship, dark = false, small = false }: { username: string; relationship: Relationship; dark?: boolean; small?: boolean }) {
+export function RelationButton({ username, relationship, dark = false, small = false, menu: withMenu = true }: { username: string; relationship: Relationship; dark?: boolean; small?: boolean; menu?: boolean }) {
   const act = useRelationActions();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +83,7 @@ export function RelationButton({ username, relationship, dark = false, small = f
           <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12l5 5 9-10" /></svg>
           Friends ▾
         </button>
-      ) : (
+      ) : withMenu && (
         <button type="button" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu} aria-label="More: block"
                 className={`shelf-focus ${small ? "h-9 w-9" : "h-12 w-12"} border-2 text-[18px] font-bold`} style={{ borderColor: fg, color: fg }}>⋯</button>
       )}

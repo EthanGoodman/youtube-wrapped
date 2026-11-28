@@ -105,13 +105,14 @@ def your_taste(reader) -> dict[str, list[dict]]:
             for i in r.json().get("items", []):
                 if kind == "channel" and i.get("count", 0) > 0 and (i.get("shorts") or 0) >= i["count"]:
                     continue
-                items.append({"title": (i.get("title") or "").strip(), "platform": pid, "time": i.get("time_s") or 0})
+                items.append({"title": (i.get("title") or "").strip(), "platform": pid, "time": i.get("time_s") or 0,
+                              "image": i.get("avatar_url") or i.get("thumb") or i.get("cover")})
         seen, clean = set(), []
         for it in sorted(items, key=lambda x: -x["time"]):
             k = "".join(ch for ch in it["title"].casefold() if ch.isalnum())
             if k and k not in seen:
                 seen.add(k)
-                clean.append({"title": it["title"], "platform": it["platform"]})
+                clean.append({"title": it["title"], "platform": it["platform"], "image": it["image"]})
         if clean:
             out[kind] = clean[:25]
     return out

@@ -11,10 +11,6 @@ import { ExploreData, LeaderRow, Person, useFriends } from "./social";
 
 const CARD_BG = "#F7F2E8";
 const LINE = "#D9CFBC";
-const KIND_BG: Record<string, [string, string]> = {
-  show: ["#B8322A", "#fff"], movie: ["#C9A227", INK], game: ["#2A4FA0", "#fff"], song: [TEAL, "#fff"],
-  album: ["#7A5C99", "#fff"], artist: ["#A8366B", "#fff"], channel: [CREAM, INK],
-};
 
 function Frame({ title, children }: { title: string; children: React.ReactNode }) {
   useEffect(() => { document.title = `${title} · My Media Shelf`; }, [title]);
@@ -123,6 +119,28 @@ function PeopleSearch() {
   );
 }
 
+const COVER_BG: Record<string, [string, string]> = {
+  show: ["#B8322A", "#fff"], movie: ["#C9A227", INK], game: ["#2A4FA0", "#fff"], song: [TEAL, "#fff"],
+  album: ["#7A5C99", "#fff"], artist: ["#A8366B", "#fff"], channel: [CREAM, INK],
+};
+
+/** Something you both love, as a small cover: posters for shows, movies and games, squares for music,
+ *  a circle for a channel. No picture: the title on the kind's color. The name shows on hover. */
+function MiniCover({ x }: { x: { kind: string; title: string; image: string | null } }) {
+  const square = ["song", "album", "artist", "channel"].includes(x.kind);
+  const size = square ? "h-[52px] w-[52px]" : "h-[64px] w-[43px]";
+  const round = x.kind === "channel" ? "rounded-full" : "";
+  const [bg, fg] = COVER_BG[x.kind] ?? [MUSTARD, INK];
+  return (
+    <li title={x.title} className={`${size} ${round} shrink-0 overflow-hidden border-2`} style={{ borderColor: INK, background: bg }}>
+      {x.image ? <img src={x.image} alt={x.title} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+        : <span className="flex h-full w-full items-end p-1 font-shelf-display text-[10px] uppercase leading-[0.95]" style={{ color: fg }}>
+            <span className="line-clamp-3">{x.title}</span>
+          </span>}
+    </li>
+  );
+}
+
 function Matches({ data, loading }: { data?: ExploreData; loading: boolean }) {
   return (
     <section className="mt-14">
@@ -134,22 +152,21 @@ function Matches({ data, loading }: { data?: ExploreData; loading: boolean }) {
         : !data?.has_taste ? (
           <p className="mt-4 text-[17px]">Matches show up once your shelf has some apps. <HubLink to="/sources" className="shelf-focus font-bold text-[#E2A93B] underline underline-offset-4">Add an app</HubLink></p>
         ) : !data.matches.length ? <p className="mt-4 text-[17px]" style={{ color: "#C9C2B5" }}>No one with your taste yet. Check back as more people join.</p> : (
-          <div className="mt-5 grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))" }}>
+          <div className="mt-5 grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
             {data.matches.map((p) => (
-              <article key={p.username} className="flex flex-col gap-3.5 border-2 p-[18px]" style={{ background: CARD_BG, color: INK, borderColor: INK }}>
-                <PersonChip p={p} />
-                {p.match && <div className="flex items-baseline gap-2"><span className="font-shelf-display text-[56px] leading-[0.9]">{p.match.percent}%</span><span className="font-shelf-mono text-[11px] uppercase" style={{ color: SOFT }}>taste match</span></div>}
-                {p.match && p.match.both_love.length > 0 && (
-                  <div>
-                    <span className="block font-shelf-mono text-[11px] uppercase" style={{ color: SOFT }}>You both love</span>
-                    <span className="mt-1.5 flex flex-wrap gap-1.5">
-                      {p.match.both_love.map((x) => <span key={x.title} className="px-2 py-1 text-[13px] font-medium" style={{ background: KIND_BG[x.kind]?.[0] ?? MUSTARD, color: KIND_BG[x.kind]?.[1] ?? INK, outline: x.kind === "channel" ? `1px solid ${INK}` : undefined }}>{x.title}</span>)}
-                    </span>
-                  </div>
-                )}
-                <div className="mt-auto flex flex-wrap items-center gap-2">
-                  <RelationButton username={p.username} relationship={p.relationship} small />
-                  <HubLink to={`/@${p.username}`} className="shelf-focus inline-flex h-9 items-center border-2 px-3 text-[13px] font-bold no-underline" style={{ borderColor: INK, color: INK }}>View shelf</HubLink>
+              <article key={p.username} className="flex flex-col gap-3 border-2 p-4" style={{ background: CARD_BG, color: INK, borderColor: INK }}>
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1"><PersonChip p={p} /></div>
+                  {p.match && <span className="shrink-0 text-right leading-none"><span className="block font-shelf-display text-[36px]">{p.match.percent}%</span><span className="block font-shelf-mono text-[10px] uppercase" style={{ color: SOFT }}>match</span></span>}
+                </div>
+                <div className="mt-auto flex items-end justify-between gap-3">
+                  {p.match && p.match.both_love.length > 0 ? (
+                    <div className="min-w-0">
+                      <span className="mb-1.5 block font-shelf-mono text-[10px] uppercase" style={{ color: SOFT }}>You both love</span>
+                      <ul className="m-0 flex list-none items-end gap-1.5 p-0">{p.match.both_love.slice(0, 3).map((x) => <MiniCover key={`${x.kind}-${x.title}`} x={x} />)}</ul>
+                    </div>
+                  ) : <span />}
+                  <RelationButton username={p.username} relationship={p.relationship} small menu={false} />
                 </div>
               </article>
             ))}
