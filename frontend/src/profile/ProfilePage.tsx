@@ -683,7 +683,7 @@ function AppsRecord({ apps, edit, vis, setVis, friendsOnly = 0 }: { apps: Profil
 
 /* The road through the collection sizes: along the top, round a bend, back across the middle, round
    another bend, and out along the bottom. */
-const ROAD = { left: 44, right: 316, inL: 84, end: 316, top: 62, r: 52 };
+const ROAD = { left: 84, right: 316, inL: 84, end: 316, top: 62, r: 52 };   // both ends the same distance from the sides
 const ROW = (n: number) => ROAD.top + 2 * ROAD.r * n;
 const ROAD_SEGS = [
   { kind: "line" as const, from: ROAD.left, to: ROAD.right, y: ROW(0) },
