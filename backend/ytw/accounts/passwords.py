@@ -63,7 +63,7 @@ def needs_rehash(stored_hash: str) -> bool:
 def breach_count(password: str, fetch=None) -> int | None:
     """How many times the password appears in known breaches (0 = never), or None when the check
     couldn't run (offline). `fetch(prefix) -> response text` is for tests."""
-    digest = hashlib.sha1(normalize(password).encode("utf-8")).hexdigest().upper()  # noqa: S324 (HIBP's format)
+    digest = hashlib.sha1(normalize(password).encode("utf-8"), usedforsecurity=False).hexdigest().upper()  # HIBP's format, not a protection
     prefix, suffix = digest[:5], digest[5:]
     try:
         if fetch is not None:
