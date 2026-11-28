@@ -232,7 +232,7 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
         <HowTo guide={guide} />
 
         <div className="flex flex-col gap-5 p-5 sm:p-7" style={{ background: PAPER }}>
-          {s.sync && <SyncLine s={s} busy={running} onChange={refresh} onRun={() => run("sync")} />}
+          {s.sync && s.status.has_data && <SyncLine s={s} busy={running} developer={developer} onChange={refresh} onRun={() => run("sync")} />}
           {s.can.upload && <DropZone disabled={running || progress !== null} progress={progress} onFile={upload} file={guide.file} />}
           {s.id === "prime_video" && <WhoseLine hasData={s.status.has_data} />}
           {s.id === "steam" && <SteamSignIn signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh} />}
@@ -240,7 +240,7 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
             .map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}
 
           <div className="flex flex-wrap items-center gap-2">
-            {s.can.fetch && (
+            {s.can.fetch && (!s.status.has_data || !s.sync || developer) && (
               <Btn onClick={() => run("fetch")} disabled={running} primary>{s.status.has_data ? "Fetch again" : "Fetch history"}</Btn>
             )}
             {developer && s.can.upload && s.status.files > 0 && <Btn onClick={() => run("ingest")} disabled={running}>Import again</Btn>}
@@ -389,22 +389,23 @@ function DropZone({ disabled, progress, onFile, file }: { disabled: boolean; pro
   );
 }
 
-function SyncLine({ s, busy, onChange, onRun }: { s: DataSource; busy: boolean; onChange: () => void; onRun: () => void }) {
+/** "Updated 17 minutes ago · Update now": the app re-checks on its own; Pause is a developer control. */
+function SyncLine({ s, busy, developer, onChange, onRun }: { s: DataSource; busy: boolean; developer: boolean; onChange: () => void; onRun: () => void }) {
   const sync = s.sync!;
   const toggle = async () => {
     await sendJson("POST", `/api/sources/${s.id}/sync/${sync.paused || sync.auto_paused ? "resume" : "pause"}`);
     onChange();
   };
   const stopped = sync.paused || sync.auto_paused;
-  const state = sync.auto_paused ? "Sync paused (it kept failing)" : sync.paused ? "Sync paused"
-    : busy ? "Syncing…" : sync.last_ok ? `Synced ${ago(new Date(sync.last_ok * 1000).toISOString())}` : `Syncs every ${every(sync.every)}`;
+  const state = sync.auto_paused ? "Updates stopped (they kept failing)" : sync.paused ? "Updates paused"
+    : busy ? "Updating…" : sync.last_ok ? `Updated ${ago(new Date(sync.last_ok * 1000).toISOString())}` : `Updates every ${every(sync.every)}`;
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
         <span className="font-semibold" style={{ color: sync.auto_paused ? RED : INK }}>{state}</span>
         <span className="ml-auto flex gap-4 font-shelf-mono text-[12px] uppercase">
-          {!stopped && <button type="button" onClick={onRun} disabled={busy} className="shelf-focus underline underline-offset-4 disabled:opacity-40">Sync now</button>}
-          <button type="button" onClick={toggle} className="shelf-focus underline underline-offset-4">{stopped ? "Resume" : "Pause"}</button>
+          {!stopped && <button type="button" onClick={onRun} disabled={busy} className="shelf-focus underline underline-offset-4 disabled:opacity-40">Update now</button>}
+          {(developer || stopped) && <button type="button" onClick={toggle} className="shelf-focus underline underline-offset-4">{stopped ? "Resume" : "Pause"}</button>}
         </span>
       </div>
       {sync.last_error && <p className="m-0 mt-1 text-[14px]" style={{ color: RED }}>{sync.last_error}</p>}
