@@ -97,10 +97,11 @@ export function Hub() {
   const notYet = [
     ...list.filter((p) => p.implemented && !p.has_data).sort((a, b) => waitRank(a.export_wait) - waitRank(b.export_wait)),
     ...list.filter((p) => !p.implemented && p.issue),
-  ].filter((p) => !hidden.has(p.id));          // apps you took off your shelf (back from Add an app)
+  ].filter((p) => !hidden.has(p.id));          // apps you took off your shelf (back from "+ more" or Add an app)
+  const off = list.filter((p) => hidden.has(p.id) && !p.has_data);
   const firstVisit = !!q.data && withData.length === 0;
-  // room under the shelf: lift room + plank + page padding (+ the "Add your first app" button)
-  const [shelfRef, maxH] = useShelfHeight(!phone && !q.isLoading, firstVisit ? 144 : 72);
+  // room under the shelf: lift room + plank + page padding
+  const [shelfRef, maxH] = useShelfHeight(!phone && !q.isLoading, 72);
   // with books on the shelf, the apps not added yet are one "+ N more" slot (or that app's own slot when it's the
   // only one, unless there are magazines: then it's the "+ more" lying on their stack, never a bar of its own)
   const slots = firstVisit ? notYet.slice(0, 5) : notYet.length === 1 && !magazines.length ? notYet : [];
@@ -145,7 +146,7 @@ export function Hub() {
   // one row, never wrapping: room for the spines is the shelf minus the slot(s) after them
   const shelfW = useWidth(shelfRef);
   const GAP = 10;
-  const moreSlot = !firstVisit && (more > 0 || views.length > 0);
+  const moreSlot = !firstVisit && (more > 0 || views.length > 0 || off.length > 0);
   // with magazines, "+ N more" lies on top of their stack instead of standing as its own slot
   const moreOnStack = moreSlot && magazines.length > 0 && !phone;
   const slotRoom = (slots.length + (moreSlot && !moreOnStack ? 1 : 0)) * (slotSize.w + GAP) + (slots.length || (moreSlot && !moreOnStack) ? 24 : 0)
@@ -173,11 +174,19 @@ export function Hub() {
           <h1 className="m-0 font-shelf-display font-normal uppercase leading-[0.85]" style={{ fontSize: "clamp(64px, min(9.6vw, 15vh), 140px)" }}>
             {firstVisit ? "Start your collection" : "Your collection"}
           </h1>
-          <p className={`m-0 max-w-[420px] text-[18px] leading-normal text-[#C9C2B5] ${tablet ? "basis-full" : ""}`}>
-            {firstVisit
-              ? "Every app you add becomes a book on the shelf."
-              : <>Every app you add becomes a book on the shelf. {num(total)} hours so far. Pull one off and open it.</>}
-          </p>
+          <div className={`max-w-[420px] ${tablet ? "basis-full" : ""}`}>
+            <p className="m-0 text-[18px] leading-normal text-[#C9C2B5]">
+              {firstVisit
+                ? "Every app you add becomes a book on the shelf."
+                : <>Every app you add becomes a book on the shelf. {num(total)} hours so far. Pull one off and open it.</>}
+            </p>
+            {firstVisit && (
+              <HubLink to="/sources"
+                       className="shelf-focus mt-4 inline-flex h-12 items-center bg-[#EDE7DC] px-6 text-[16px] font-bold text-[#141312] no-underline hover:bg-white">
+                Add your first app
+              </HubLink>
+            )}
+          </div>
         </section>
 
         <section aria-label="Your apps" ref={shelfRef} style={{ marginTop: phone ? 40 : "clamp(20px, 5vh, 56px)" }}>
@@ -200,7 +209,7 @@ export function Hub() {
                     {magazines.length > 0 && (
                       <div className={phone ? "w-full" : "ml-4"}>
                         <MagazineStack items={magazines} colors={colors} flat={phone}
-                                       top={moreOnStack ? <MoreSlot views={views} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} slab onHide={hide} /> : undefined} />
+                                       top={moreOnStack ? <MoreSlot views={views} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} slab onHide={hide} hidden={off} onShow={show} /> : undefined} />
                       </div>
                     )}
                     {slots.map((p, i) => (
@@ -208,33 +217,19 @@ export function Hub() {
                         <EmptySlot p={p} w={slotSize.w} h={slotSize.h} flat={phone} onHide={() => hide(p.id)} />
                       </div>
                     ))}
-                    {firstVisit && more > 0 && <div className={phone ? "w-full" : ""}><EmptySlot more={more} w={slotSize.w} h={slotSize.h} flat={phone} /></div>}
+                    {firstVisit && (more > 0 || off.length > 0) && (
+                      <div className={phone ? "w-full" : ""}>
+                        <MoreSlot views={[]} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} flat={phone} onHide={hide} hidden={off} onShow={show} />
+                      </div>
+                    )}
                     {moreSlot && !moreOnStack && (
                       <div className={phone ? "w-full" : !slots.length && withData.length ? "ml-6" : ""}>
-                        <MoreSlot views={views} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} flat={phone} onHide={hide} />
+                        <MoreSlot views={views} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} flat={phone} onHide={hide} hidden={off} onShow={show} />
                       </div>
                     )}
                   </>
                 )}
               </Shelf>
-              {(() => {
-                const off = list.filter((p) => hidden.has(p.id) && !p.has_data);
-                return off.length > 0 && (
-                  <p className="m-0 mt-4 flex flex-wrap items-center gap-x-2 gap-y-1.5 font-shelf-mono text-[12px] uppercase text-[#A39B8D]">
-                    <span>Hidden from your shelf:</span>
-                    {off.map((p) => (
-                      <button key={p.id} type="button" onClick={() => show(p.id)} aria-label={`Put ${p.name} back on your shelf`}
-                              className="shelf-focus border border-dashed border-[#5C554B] px-2 py-1 uppercase text-[#EDE7DC] hover:border-[#EDE7DC]">+ {p.name}</button>
-                    ))}
-                  </p>
-                );
-              })()}
-              {firstVisit && (
-                <HubLink to="/sources"
-                         className="shelf-focus mt-6 inline-flex h-12 items-center bg-[#EDE7DC] px-6 text-[16px] font-bold text-[#141312] hover:bg-white">
-                  Add your first app
-                </HubLink>
-              )}
             </>
           )}
         </section>
