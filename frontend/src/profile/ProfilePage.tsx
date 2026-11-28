@@ -69,7 +69,7 @@ const short = (n: number) => (n >= 10000 ? `${Math.floor(n / 1000)}K` : n >= 100
 
 // ------------------------------------------------------------------ trophies (from exact totals)
 
-interface Trophy { id: string; big: string; label: string; detail: string; bg: string; fg: string }
+interface Trophy { id: string; big: string; unit?: string; label: string; detail: string; bg: string; fg: string }
 const APP_TIERS = [10, 100, 500, 1000, 2500, 5000, 10000];
 const LIFE_TIERS = [100, 1000, 5000, 10000, 25000];
 
@@ -79,14 +79,14 @@ function trophiesFor(apps: ProfileApp[], years: YearRow[] | null): Trophy[] {
   const hoursApps = apps.filter((a) => a.hours != null);
   const total = hoursApps.reduce((s, a) => s + (a.hours ?? 0), 0);
   const life = LIFE_TIERS.filter((t) => total >= t).pop();
-  if (life) out.push({ id: "life", big: short(life), label: "Lifetime", detail: `${num(life)}+ hours across every app`, bg: MUSTARD, fg: INK });
+  if (life) out.push({ id: "life", big: short(life), unit: "hrs", label: "Lifetime", detail: `${num(life)}+ hours across every app`, bg: MUSTARD, fg: INK });
   for (const a of [...hoursApps].sort((x, y) => (y.hours ?? 0) - (x.hours ?? 0))) {
     const t = APP_TIERS.filter((x) => (a.hours ?? 0) >= x).pop();
-    if (t) out.push({ id: `app-${a.id}`, big: short(t), label: a.name, detail: `${num(t)}+ hours of ${a.name}`, bg: colors[a.id].bg, fg: colors[a.id].fg });
+    if (t) out.push({ id: `app-${a.id}`, big: short(t), unit: "hrs", label: a.name, detail: `${num(t)}+ hours of ${a.name}`, bg: colors[a.id].bg, fg: colors[a.id].fg });
   }
   for (const a of apps.filter((x) => x.hours == null && x.count != null)) {
     const t = [100, 1000, 5000, 10000].filter((x) => (a.count ?? 0) >= x).pop();
-    if (t) out.push({ id: `count-${a.id}`, big: short(t), label: a.name, detail: `${num(t)}+ ${a.unit ?? "on " + a.name}`, bg: colors[a.id].bg, fg: colors[a.id].fg });
+    if (t) out.push({ id: `count-${a.id}`, big: short(t), unit: a.unit ?? undefined, label: a.name, detail: `${num(t)}+ ${a.unit ?? "on " + a.name}`, bg: colors[a.id].bg, fg: colors[a.id].fg });
   }
   const families = new Set(apps.map((a) => a.family));
   if (["video", "music", "games", "social"].every((f) => families.has(f))) {
@@ -365,7 +365,7 @@ function Identity({ p, binding, total, edit }: { p: Profile; binding: ReturnType
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2 font-shelf-mono text-[13px] uppercase">
           <span style={{ color: MUTED }}>@{p.username}</span>
-          {total > 0 && <span className="px-2 py-0.5" style={{ background: binding.plank, color: binding.name === "Shelf" || binding.name === "Archive" ? INK : CREAM }}>{binding.name} · {num(Math.round(total))} h</span>}
+          {total > 0 && <span className="px-2 py-0.5" style={{ background: binding.plank, color: binding.name === "Shelf" || binding.name === "Archive" ? INK : CREAM }}>{binding.name} · {num(Math.round(total))} hrs</span>}
           {edit ? (
             <label className="shelf-focus cursor-pointer px-2 py-0.5" style={{ background: edit.d.account_private ? CREAM : TEAL, color: edit.d.account_private ? INK : CREAM }}>
               <input type="checkbox" className="sr-only" checked={edit.d.account_private} onChange={(e) => edit.setD({ ...edit.d, account_private: e.target.checked })} />
@@ -413,7 +413,11 @@ function AppBook({ a }: { a: ProfileApp }) {
   const c = shelfColors([a.id])[a.id];
   return (
     <div className="flex h-[210px] w-[66px] shrink-0 flex-col items-center justify-between py-3 sm:w-[78px]" style={{ background: c.bg, color: c.fg }} title={`${a.name}: ${hoursText(a)}`}>
-      <span className="text-center font-shelf-display text-[15px] leading-none">{hoursText(a).replace(" hrs", "").toUpperCase()}</span>
+      {/* the number, then what it counts: hours, or likes for a social app */}
+      <span className="flex flex-col items-center text-center leading-none">
+        <span className="font-shelf-display text-[17px]">{a.hours != null ? num(Math.round(a.hours)) : compact(a.count ?? 0)}</span>
+        <span className="mt-0.5 font-shelf-mono text-[10px] uppercase">{a.hours != null ? "hrs" : a.unit ?? ""}</span>
+      </span>
       <span className="shelf-vertical font-shelf-display text-[34px] uppercase leading-none">{a.name}</span>
     </div>
   );
@@ -540,7 +544,8 @@ function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPi
       </button>
       {open && (
         <Modal title="Add to your top shelf" onClose={() => setOpen(false)} tall>
-          <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
+          {/* every kind visible at once: they wrap onto a second line rather than scroll out of sight */}
+          <div className="mt-3 flex flex-wrap gap-1.5">
             {kinds.map((k) => (
               <button key={k.kind} type="button" onClick={() => setKind(k.kind)} aria-pressed={active?.kind === k.kind}
                       className="shelf-focus h-8 shrink-0 border-2 px-3 font-shelf-display text-[17px] uppercase leading-none"
@@ -626,7 +631,10 @@ function YearSpines({ years, apps }: { years: YearRow[]; apps: ProfileApp[] }) {
                     aria-label={`${y.year}: ${num(Math.round(y.hours))} hours`}
                     className="shelf-focus shelf-tip flex h-[150px] flex-col items-center justify-between py-2.5"
                     style={{ width: w, background: c.bg, color: c.fg, outline: isOpen ? `3px solid ${MUSTARD}` : undefined, outlineOffset: 2 }}>
-              <span className="font-shelf-mono text-[10px] leading-none">{short(Math.round(y.hours))}</span>
+              <span className="flex flex-col items-center leading-none">
+                <span className="font-shelf-mono text-[11px]">{short(Math.round(y.hours))}</span>
+                <span className="mt-0.5 font-shelf-mono text-[9px] uppercase">hrs</span>
+              </span>
               <span className="shelf-vertical font-shelf-display text-[30px] leading-none">{y.year}</span>
             </button>
             {isOpen && (
@@ -652,8 +660,11 @@ function YearSpines({ years, apps }: { years: YearRow[]; apps: ProfileApp[] }) {
 function Medal({ t }: { t: Trophy }) {
   return (
     <figure className="m-0 flex w-[84px] shrink-0 flex-col items-center gap-1.5 pb-2" title={t.detail}>
-      <span className="flex h-[70px] w-[70px] items-center justify-center rounded-full border-[3px] font-shelf-display text-[26px] leading-none shadow-[0_4px_0_rgba(0,0,0,.35)]"
-            style={{ background: t.bg, color: t.fg, borderColor: CREAM }}>{t.big}</span>
+      <span className="flex h-[70px] w-[70px] flex-col items-center justify-center rounded-full border-[3px] leading-none shadow-[0_4px_0_rgba(0,0,0,.35)]"
+            style={{ background: t.bg, color: t.fg, borderColor: CREAM }}>
+        <span className="font-shelf-display text-[24px]">{t.big}</span>
+        {t.unit && <span className="mt-0.5 font-shelf-mono text-[9px] uppercase">{t.unit}</span>}
+      </span>
       <figcaption className="text-center font-shelf-mono text-[10px] uppercase leading-tight" style={{ color: CREAM }}>{t.label}</figcaption>
     </figure>
   );
