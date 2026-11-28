@@ -45,13 +45,6 @@ function ago(iso: string | null): string {
 /** One entry on the page: an app that can import (a source) or one still coming (a planned platform). */
 interface Entry { id: string; name: string; group: string; source?: DataSource; planned?: PlatformSummary; platform?: PlatformSummary }
 
-function methodOf(e: Entry): string {
-  const s = e.source;
-  if (!s) return "Coming soon";
-  if (!s.official) return "Unofficial";
-  return s.auth === "file" ? "Download your data" : s.auth === "api_key" ? "Official API" : s.auth === "oauth" ? "Sign in" : "Official";
-}
-
 function waitOf(e: Entry): string {
   const own = GUIDES[e.id]?.wait;
   if (own) return own;
@@ -144,7 +137,6 @@ export function Sources() {
             : <PlannedCard key={current.id} p={current.planned!} color={colors[current.id]} onClose={() => pick(current.id)} />)}
         </div>
 
-        {q.data && <DeleteEverything />}
       </div>
     </div>
   );
@@ -161,7 +153,7 @@ const hasData = (e: Entry) => !!(e.source?.status.has_data || (e.source && e.pla
 function Jacket({ e, color, on, onPick }: { e: Entry; color: { bg: string; fg: string }; on: boolean; onPick: () => void }) {
   const has = hasData(e);
   const soon = !e.source;
-  const status = has && e.platform ? headline(e.platform) : has ? `${compact(e.source!.status.rows)} entries` : waitOf(e) || (soon ? "Coming soon" : "Not added");
+  const status = has && e.platform ? headline(e.platform) : has ? `${compact(e.source!.status.rows)} entries` : soon ? "Coming soon" : waitOf(e) || "Not added";
   return (
     <button type="button" onClick={onPick} aria-expanded={on} aria-controls={`card-${e.id}`}
             className={`shelf-focus shelf-lift group relative flex h-[200px] flex-col [container-type:inline-size] justify-between overflow-hidden p-4 text-left sm:h-[220px] ${on ? "-translate-y-2" : ""}`}
@@ -170,7 +162,6 @@ function Jacket({ e, color, on, onPick }: { e: Entry; color: { bg: string; fg: s
               : { background: color.bg, color: color.fg, outline: on ? `3px solid ${CREAM}` : undefined, outlineOffset: 4 }}>
       <span className="flex items-start justify-between gap-2 font-shelf-mono text-[11px] uppercase tracking-[0.06em] opacity-85">
         <span className="hidden sm:inline">{e.group}</span>
-        <span>{methodOf(e)}</span>
       </span>
       {/* as big as fits: Bebas letters are about 0.4em wide */}
       <span className="font-shelf-display uppercase leading-[0.9]"
@@ -183,7 +174,7 @@ function Jacket({ e, color, on, onPick }: { e: Entry; color: { bg: string; fg: s
           <span className="block">{status}</span>
         </span>
         <span aria-hidden className="font-shelf-display text-[28px] leading-none transition-transform group-hover:translate-x-0.5">
-          {on ? "−" : has ? "↻" : "+"}
+          {on ? "−" : "+"}
         </span>
       </span>
     </button>
@@ -504,56 +495,6 @@ function JobPanel({ job, onCancel }: { job: Job; onCancel: () => void }) {
         </pre>
       )}
     </div>
-  );
-}
-
-/** Wiping every app's data: tucked away, warned in red, and only after typing DELETE. */
-function DeleteEverything() {
-  const qc = useQueryClient();
-  const [typed, setTyped] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-  const ready = typed.trim().toUpperCase() === "DELETE";
-  return (
-    <details className="group mt-16 border-t-2 pt-5" style={{ borderColor: RULE }}>
-      <summary className="shelf-focus cursor-pointer list-none font-shelf-mono text-[12px] uppercase tracking-[0.04em] text-[#A39B8D] hover:text-[#EDE7DC]">
-        <span aria-hidden className="mr-2 inline-block transition-transform group-open:rotate-90">›</span>Your data
-      </summary>
-      <div className="mt-5 max-w-2xl border-2 p-5" style={{ borderColor: RED, background: PAPER, color: INK }}>
-        <h2 className="m-0 font-shelf-display text-[32px] font-normal uppercase leading-none" style={{ color: RED }}>Delete everything</h2>
-        <p className="m-0 mt-3 text-[15px] leading-snug">
-          <strong style={{ color: RED }}>Are you sure?</strong> This removes every app's data: all databases, every export
-          and upload in <code>data/</code>, and every saved key. Your whole shelf is gone and it can't be undone.
-        </p>
-        <form className="mt-4 flex flex-wrap items-end gap-2"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!ready) return;
-                setError(null);
-                try {
-                  await sendJson("DELETE", "/api/sources");
-                  setTyped("");
-                  setDone(true);
-                } catch (err) {
-                  setError(err instanceof ApiError ? err.message : String(err));
-                }
-                qc.invalidateQueries();
-              }}>
-          <label className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="font-shelf-mono text-[12px] uppercase">Type DELETE to confirm</span>
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false}
-                   className="shelf-focus h-11 border-2 bg-[#FBF6EC] px-3 text-[15px] outline-none" style={{ borderColor: RED }} />
-          </label>
-          <button type="submit" disabled={!ready}
-                  className="shelf-focus h-11 px-5 text-[15px] font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-                  style={{ background: RED }}>
-            Delete everything
-          </button>
-        </form>
-        {done && <p className="m-0 mt-3 text-[15px]">Everything was deleted.</p>}
-        {error && <p className="m-0 mt-3 text-[15px]" style={{ color: RED }}>{error}</p>}
-      </div>
-    </details>
   );
 }
 
