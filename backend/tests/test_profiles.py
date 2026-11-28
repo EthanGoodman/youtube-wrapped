@@ -266,3 +266,13 @@ def test_favorites_saved_before_the_top_shelf_still_show(env):
                                (_json.dumps({"show": {"title": "Old Show", "subtitle": None, "image": None, "platform": "netflix"}}), uid))
     favs = stranger(env).get("/api/profiles/ada").json()["favorites"]
     assert favs == [{"title": "Old Show", "subtitle": None, "image": None, "platform": "netflix", "kind": "show"}]
+
+
+def test_avif_pictures_work(env):
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (120, 90), (30, 90, 160)).save(buf, "AVIF")
+    r = env.post("/api/profile/avatar", content=buf.getvalue(), headers=csrf(env))
+    assert r.status_code == 200
+    out = Image.open(io.BytesIO(stranger(env).get(r.json()["avatar"]).content))
+    assert out.format == "WEBP" and out.size == (400, 400)      # re-saved like every other picture

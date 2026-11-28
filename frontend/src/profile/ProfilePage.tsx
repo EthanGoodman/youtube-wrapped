@@ -350,7 +350,7 @@ function Identity({ p, binding, total, edit }: { p: Profile; binding: ReturnType
             {p.avatar ? "Change" : "Add photo"}
           </span>
           <span aria-hidden className="absolute bottom-1 right-1 flex h-9 w-9 items-center justify-center rounded-full border-2 font-shelf-display text-[22px] leading-none" style={{ background: MUSTARD, borderColor: NIGHT, color: INK }}>+</span>
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden"
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" className="hidden"
                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) edit.upload(f); }} />
         </button>
       ) : photo}

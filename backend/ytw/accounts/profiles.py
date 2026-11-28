@@ -181,8 +181,8 @@ class Profiles:
         Image.MAX_IMAGE_PIXELS = 40_000_000            # refuse decompression bombs
         try:
             with Image.open(io.BytesIO(data)) as im:
-                if im.format not in ("JPEG", "PNG", "WEBP", "GIF"):
-                    raise HTTPException(415, "Use a JPEG, PNG, WebP or GIF picture.")
+                if im.format not in ("JPEG", "PNG", "WEBP", "GIF", "AVIF"):
+                    raise HTTPException(415, "Use a JPEG, PNG, WebP, AVIF or GIF picture.")
                 im.seek(0)                                 # first frame only
                 im = ImageOps.exif_transpose(im)          # honor rotation, then drop all metadata
                 im = im.convert("RGB")
