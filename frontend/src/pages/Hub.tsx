@@ -174,19 +174,11 @@ export function Hub() {
           <h1 className="m-0 font-shelf-display font-normal uppercase leading-[0.85]" style={{ fontSize: "clamp(64px, min(9.6vw, 15vh), 140px)" }}>
             {firstVisit ? "Start your collection" : "Your collection"}
           </h1>
-          <div className={`max-w-[420px] ${tablet ? "basis-full" : ""}`}>
-            <p className="m-0 text-[18px] leading-normal text-[#C9C2B5]">
-              {firstVisit
-                ? "Every app you add becomes a book on the shelf."
-                : <>Every app you add becomes a book on the shelf. {num(total)} hours so far. Pull one off and open it.</>}
-            </p>
-            {firstVisit && (
-              <HubLink to="/sources"
-                       className="shelf-focus mt-4 inline-flex h-12 items-center bg-[#EDE7DC] px-6 text-[16px] font-bold text-[#141312] no-underline hover:bg-white">
-                Add your first app
-              </HubLink>
-            )}
-          </div>
+          <p className={`m-0 max-w-[420px] text-[18px] leading-normal text-[#C9C2B5] ${tablet ? "basis-full" : ""}`}>
+            {firstVisit
+              ? "Every app you add becomes a book on the shelf."
+              : <>Every app you add becomes a book on the shelf. {num(total)} hours so far. Pull one off and open it.</>}
+          </p>
         </section>
 
         <section aria-label="Your apps" ref={shelfRef} style={{ marginTop: phone ? 40 : "clamp(20px, 5vh, 56px)" }}>
