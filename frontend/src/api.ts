@@ -205,11 +205,19 @@ async function readError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, detail);
 }
 
-/** A write to the API (POST / PUT / DELETE), with the install token. */
+/** The CSRF token the server set in a cookie (readable by this page only; other sites can send the
+ *  cookie but never read it, so they can't copy it into the header). */
+export function csrfToken(): string {
+  const m = document.cookie.match(/(?:^|;\s*)(?:__Host-)?mms_csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+/** A write to the API (POST / PUT / DELETE), with the install token and the CSRF token. */
 export async function sendJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: { "X-Wrapped-Token": appToken, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { "X-Wrapped-Token": appToken, "X-CSRF-Token": csrfToken(),
+               ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) throw await readError(res);
