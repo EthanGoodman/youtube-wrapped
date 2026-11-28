@@ -116,7 +116,7 @@ export function Sources() {
 
 
         <div className="mt-12 flex flex-wrap items-center gap-2" role="group" aria-label="Show">
-          {["All", ...GROUPS].map((g) => (
+          {["All", ...GROUPS.filter((g) => entries.some((e) => e.group === g))].map((g) => (
             <button key={g} type="button" onClick={() => setGroup(g)} aria-pressed={group === g}
                     className={`shelf-focus h-10 border-2 px-4 font-shelf-display text-[20px] uppercase leading-none tracking-[0.04em] ${
                       group === g ? "border-[#EDE7DC] bg-[#EDE7DC] text-[#141312]" : "border-[#5C554B] text-[#EDE7DC] hover:border-[#EDE7DC]"}`}>

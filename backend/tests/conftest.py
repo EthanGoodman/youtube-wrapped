@@ -23,6 +23,16 @@ def _no_token_file():
 
 
 @pytest.fixture(autouse=True, scope="session")
+def _social_apps_on():
+    """The tests cover every connector, social ones too (config.toml turns them off for the app itself)."""
+    from ytw.config import Config
+    mp = pytest.MonkeyPatch()
+    mp.setattr(Config, "social_apps", property(lambda self: True))
+    yield
+    mp.undo()
+
+
+@pytest.fixture(autouse=True, scope="session")
 def _no_real_accounts_key():
     """Tests never read or create the real accounts key in the OS keychain: they pass their own Keys."""
     from ytw.accounts import crypto

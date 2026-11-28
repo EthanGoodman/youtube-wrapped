@@ -143,7 +143,7 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
         """?platform=<id> (default youtube). Unknown -> 404; not built yet -> 404 with a hint."""
         pid = request.query_params.get("platform", platforms.DEFAULT)
         p = platforms.get(pid)
-        if p is None:
+        if p is None or not cfg.listed(p):
             raise HTTPException(404, f"unknown platform: {pid}")
         if not p.implemented:
             raise HTTPException(404, f"{p.name} isn't supported yet" + (f" (issue #{p.issue})" if p.issue else ""))
@@ -240,6 +240,8 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
         """Every platform, with a headline for the ones that have data (for the hub page)."""
         out = []
         for p in platforms.PLATFORMS.values():
+            if not cfg.listed(p):
+                continue
             d = p.to_dict()
             d["has_data"] = False
             path = path_for(p.id)
@@ -284,7 +286,7 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
         years: dict[int, dict[str, int]] = {}
         for p in platforms.PLATFORMS.values():
             path = path_for(p.id)
-            if not p.implemented or not p.shelf or not path.exists():   # a combined view would count hours twice
+            if not cfg.listed(p) or not p.implemented or not p.shelf or not path.exists():   # a combined view would count hours twice
                 continue
             try:
                 c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -611,6 +613,7 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
 
     def make_profiles():
         p = Profiles(app.state.accounts, app.state.accounts.media_dir)
+        p.shown = lambda pid: pid in platforms.PLATFORMS and cfg.listed(platforms.PLATFORMS[pid])
         app.state.accounts.on_delete.append(lambda uid: p.delete_avatar_file(p.row(uid)["avatar"]))
         return p
     app.state.profiles = _Lazy(make_profiles)

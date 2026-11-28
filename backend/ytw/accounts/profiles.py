@@ -125,6 +125,7 @@ class Profiles:
                 if col not in cols:                       # profiles saved before this column existed
                     acc.store.conn.execute(f"ALTER TABLE profiles ADD COLUMN {col} {ddl}")
         self.social = SocialStore(acc.store)
+        self.shown = lambda pid: True             # which apps the app lists at all (create_app: social apps off)
 
     def row(self, user_id: str) -> dict:
         r = self.acc.store._one("SELECT * FROM profiles WHERE user_id = ?", (user_id,))
@@ -182,7 +183,7 @@ class Profiles:
         total = 0.0
         for a in p["apps"]:
             pid = a["id"]
-            if pid == "allgames" or not _known(pid) or not self._app_visible(p, pid, rel):
+            if pid == "allgames" or not _known(pid) or not self.shown(pid) or not self._app_visible(p, pid, rel):
                 continue
             if group is not None and pid not in group and platforms.PLATFORMS[pid].family not in group:
                 continue
@@ -212,7 +213,7 @@ class Profiles:
         vis = p["visibility"]
 
         def app_visible(pid: str) -> bool:
-            return can_view(strictest(vis.get("apps", "public"), vis.get(f"app:{pid}", "public")), rel)
+            return self.shown(pid) and can_view(strictest(vis.get("apps", "public"), vis.get(f"app:{pid}", "public")), rel)
 
         apps = [self._app_out(a) for a in p["apps"] if _known(a["id"]) and app_visible(a["id"])]
         by_id = {a["id"]: a for a in apps}
@@ -238,7 +239,7 @@ class Profiles:
             out["match"] = match(mine, visible_taste(p, rel))
         # apps only friends can see: a count, so a visitor knows there's more (never which ones)
         if not rel.is_owner and not rel.friends and not rel.owner_private and out["apps"] is not None:
-            out["friends_only_apps"] = sum(1 for a in p["apps"] if _known(a["id"]) and a["id"] != "allgames"
+            out["friends_only_apps"] = sum(1 for a in p["apps"] if _known(a["id"]) and a["id"] != "allgames" and self.shown(a["id"])
                                            and not app_visible(a["id"])
                                            and strictest(vis.get("apps", "public"), vis.get(f"app:{a['id']}", "public")) == Visibility.FRIENDS)
         if rel.is_owner:

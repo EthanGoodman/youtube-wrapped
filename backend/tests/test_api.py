@@ -227,3 +227,19 @@ def test_image_relay_errors_are_generic(client, monkeypatch):
     monkeypatch.setattr(images, "_cache", images.OrderedDict())
     r = client.get("/api/img?u=https://i.ytimg.com/vi/x/mq.jpg")
     assert r.status_code == 502 and r.json() == {"detail": "could not fetch that image"}
+
+
+def test_social_apps_stay_out_when_turned_off(tmp_path):
+    """config.toml's social_apps = false: Instagram and TikTok aren't listed, served or offered."""
+    from ytw.config import Config
+    cfg = load_config()
+    mp = pytest.MonkeyPatch()
+    mp.setattr(Config, "social_apps", property(lambda self: False))
+    try:
+        c = make_client(create_app(cfg, static_dir=tmp_path / "nodist"))
+        ids = {p["id"] for p in c.get("/api/platforms").json()}
+        assert "instagram" not in ids and "tiktok" not in ids and "netflix" in ids
+        assert c.get("/api/meta?platform=instagram").status_code == 404
+        assert "instagram" not in {s["id"] for s in c.get("/api/sources").json()["sources"]}
+    finally:
+        mp.undo()

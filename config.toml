@@ -3,6 +3,7 @@
 [general]
 timezone = "America/New_York"
 data_dir = "data"   # raw exports go in data/<platform>/, processed databases are data/<platform>.db
+social_apps = false # Instagram and TikTok: off until their exports have something worth a shelf (data is kept)
 
 [netflix]
 # profile = "Ethan"            # needed for a full export with several profiles

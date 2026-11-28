@@ -41,6 +41,16 @@ class Config:
     def db_path(self) -> Path:
         return self.platform_db("youtube")
 
+    @property
+    def social_apps(self) -> bool:
+        """Social apps (Instagram, TikTok) on the shelf. Off for now: their exports have no watch time, so they
+        sit outside the shelf, Add an app, profiles and Explore until there's a good way to include them."""
+        return bool(self.raw.get("general", {}).get("social_apps", False))
+
+    def listed(self, platform) -> bool:
+        """Whether a platform shows anywhere in the app (social apps only with social_apps on)."""
+        return self.social_apps or platform.family != "social"
+
     def section(self, name: str) -> dict:
         return self.raw.get(name, {})
 

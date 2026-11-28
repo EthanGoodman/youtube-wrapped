@@ -196,7 +196,8 @@ def add_routes(app: FastAPI, cfg: Config, path_for: Callable[[str], Path], relea
     def list_sources():
         keychain = "your OS keychain" if secrets.store().kr else "a private file in data/ (no OS keychain found)"
         return {"keychain": keychain,
-                "sources": [describe(cls) for cls in sorted(platforms.CONNECTORS.values(), key=lambda c: c.manifest.order)]}
+                "sources": [describe(cls) for cls in sorted(platforms.CONNECTORS.values(), key=lambda c: c.manifest.order)
+                            if cfg.listed(cls.manifest)]}
 
     @app.get("/api/sources/{pid}")
     def get_source(pid: str):

@@ -75,8 +75,8 @@ function trophiesFor(apps: ProfileApp[], years: YearRow[] | null): Trophy[] {
     if (t) out.push({ id: `count-${a.id}`, big: short(t), unit: a.unit ?? undefined, label: a.name, detail: `${num(t)}+ ${a.unit ?? "on " + a.name}`, bg: colors[a.id].bg, fg: colors[a.id].fg });
   }
   const families = new Set(apps.map((a) => a.family));
-  if (["video", "music", "games", "social"].every((f) => families.has(f))) {
-    out.push({ id: "every", big: "ALL", label: "Every shelf", detail: "Watching, listening, playing and posting, all on one shelf", bg: TEAL, fg: PAPER });
+  if (["video", "music", "games"].every((f) => families.has(f))) {
+    out.push({ id: "every", big: "ALL", label: "Every shelf", detail: "Watching, listening and playing, all on one shelf", bg: TEAL, fg: PAPER });
   }
   const collector = [8, 5, 3].find((n) => apps.length >= n);
   if (collector) out.push({ id: "collector", big: `${collector}+`, label: "Collector", detail: `${collector} or more apps on the shelf`, bg: INK, fg: CREAM });
