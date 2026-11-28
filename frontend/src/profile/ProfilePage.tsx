@@ -2,7 +2,7 @@
    - the top shelf: three app books plus up to eight favorites standing face-out with their real covers
    - the year shelf: one spine per year, as thick as that year's hours
    - the trophy shelf: medals counted from exact lifetime totals (nothing estimated, nothing invented)
-   The bookcase's binding (paper, cloth, leather, gilt) follows lifetime hours. Below it, cream library cards.
+   The collection's size (Shelf, Bookcase, Library, Archive) follows lifetime hours. Below it, cream library cards.
    The server decides what each viewer may see; the page only shows what it's sent. Your own profile is the
    editor: change things where they are and save from the bar at the bottom. */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -48,12 +48,12 @@ const SOURCES: { kind: Kind; label: string; platforms: string[]; path: string }[
 const VIS_LABEL: Record<Vis, string> = { public: "Everyone", friends: "Friends", private: "Only me" };
 const TOP_SHELF_MAX = 8;
 
-/** The bookcase's binding, from lifetime hours: exact thresholds, so it only ever says what's true. */
+/** How big your collection is, from lifetime hours: exact thresholds, so it only ever says what's true. */
 const BINDINGS = [
-  { name: "Paper", from: 0, plank: "#CFC3AE", edge: "#A89C86" },
-  { name: "Cloth", from: 100, plank: "#8C2F2B", edge: "#5E1C19" },
-  { name: "Leather", from: 1000, plank: "#6B3F22", edge: "#3E2312" },
-  { name: "Gilt", from: 10000, plank: "#C9A227", edge: "#8E6F12" },
+  { name: "Shelf", from: 0, plank: "#CFC3AE", edge: "#A89C86" },
+  { name: "Bookcase", from: 100, plank: "#8C2F2B", edge: "#5E1C19" },
+  { name: "Library", from: 1000, plank: "#6B3F22", edge: "#3E2312" },
+  { name: "Archive", from: 10000, plank: "#C9A227", edge: "#8E6F12" },
 ];
 const bindingOf = (hours: number) => {
   const i = BINDINGS.reduce((acc, b, j) => (hours >= b.from ? j : acc), 0);
@@ -299,7 +299,7 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
           )}
           <div className="flex flex-col gap-6">
             {p.apps !== null && apps.length > 0 && (
-              <LibraryCard title="Binding" stripe={binding.plank}>
+              <LibraryCard title="Collection size" stripe={binding.plank}>
                 <BindingCard binding={binding} total={total} />
               </LibraryCard>
             )}
@@ -365,7 +365,7 @@ function Identity({ p, binding, total, edit }: { p: Profile; binding: ReturnType
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2 font-shelf-mono text-[13px] uppercase">
           <span style={{ color: MUTED }}>@{p.username}</span>
-          {total > 0 && <span className="px-2 py-0.5" style={{ background: binding.plank, color: binding.name === "Paper" || binding.name === "Gilt" ? INK : CREAM }}>{binding.name} binding · {num(Math.round(total))} h</span>}
+          {total > 0 && <span className="px-2 py-0.5" style={{ background: binding.plank, color: binding.name === "Shelf" || binding.name === "Archive" ? INK : CREAM }}>{binding.name} · {num(Math.round(total))} h</span>}
           {edit ? (
             <label className="shelf-focus cursor-pointer px-2 py-0.5" style={{ background: edit.d.account_private ? CREAM : TEAL, color: edit.d.account_private ? INK : CREAM }}>
               <input type="checkbox" className="sr-only" checked={edit.d.account_private} onChange={(e) => edit.setD({ ...edit.d, account_private: e.target.checked })} />
@@ -395,7 +395,7 @@ function Avatar({ p, size = 132 }: { p: Pick<Profile, "avatar" | "username" | "d
   );
 }
 
-/** One shelf of the bookcase: things standing on a plank in the binding's color, with a small label. */
+/** One shelf of the bookcase: things standing on a plank in the collection size's color, with a small label. */
 function ShelfRow({ label, binding, control, children }: { label: string; binding: ReturnType<typeof bindingOf>; control?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="mt-10">
@@ -665,7 +665,7 @@ function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>
           <div className="mt-4 h-3 border-2" style={{ borderColor: INK }}><div className="h-full" style={{ width: `${pct}%`, background: INK }} /></div>
           <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase">{num(Math.ceil(next.from - total))} h to {next.name}</p>
         </>
-      ) : <p className="m-0 mt-3 font-shelf-mono text-[12px] uppercase">The finest binding there is.</p>}
+      ) : <p className="m-0 mt-3 font-shelf-mono text-[12px] uppercase">The biggest collection there is.</p>}
     </>
   );
 }
