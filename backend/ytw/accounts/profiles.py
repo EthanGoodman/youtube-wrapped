@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 """
 SECTIONS = ("favorites", "apps", "years")
 FAVORITE_KINDS = ("game", "song", "show", "album", "artist", "channel", "movie")
-TOP_SHELF_MAX = 8
+TOP_SHELF_MAX = 16             # one favorite per app, so never more than the apps there are
 AVATAR_MAX_BYTES = 6 * 1024 * 1024
 AVATAR_SIZE = 400
 AVATAR_NAME = re.compile(r"^[A-Za-z0-9_-]{30,60}\.webp$")
@@ -237,6 +237,9 @@ def router(acc: Accounts, prof: Profiles) -> APIRouter:
     def save_profile(body: ProfileBody, request: Request, sess=Depends(owner_session)):
         s, u = sess
         favorites = []
+        apps_used = [f.platform for f in body.favorites]
+        if len(set(apps_used)) != len(apps_used):
+            raise HTTPException(422, "One favorite per app.")
         for fav in body.favorites:
             if fav.kind is not None and fav.kind not in FAVORITE_KINDS:
                 raise HTTPException(422, f"Unknown favorite: {fav.kind}")

@@ -1,6 +1,5 @@
 /* A person's profile at /@username, drawn as their bookcase:
-   - the top shelf: three app books plus up to eight favorites standing face-out with their real covers
-   - the year shelf: one spine per year, as thick as that year's hours
+   - the top shelf: three app books plus one favorite from each app, standing face-out with its real cover
    - the trophy shelf: medals counted from exact lifetime totals (nothing estimated, nothing invented)
    The collection's size (Shelf, Bookcase, Library, Archive) follows lifetime hours. Below it, cream library cards.
    The server decides what each viewer may see; the page only shows what it's sent. Your own profile is the
@@ -35,18 +34,22 @@ interface Profile {
   visibility?: Record<string, Vis>; banner_apps?: string[];
 }
 
-/** Where favorites come from: each kind, the apps that have them, and which top list to read. */
-const SOURCES: { kind: Kind; label: string; platforms: string[]; path: string }[] = [
-  { kind: "show", label: "Shows", platforms: ["netflix", "crunchyroll", "prime_video"], path: "top/channels" },
-  { kind: "movie", label: "Movies", platforms: ["netflix", "prime_video"], path: "top/movies" },
-  { kind: "game", label: "Games", platforms: ["steam", "playstation", "epic"], path: "top/channels" },
-  { kind: "album", label: "Albums", platforms: ["spotify"], path: "top/albums" },
-  { kind: "song", label: "Songs", platforms: ["spotify"], path: "top/videos" },
-  { kind: "artist", label: "Artists", platforms: ["spotify"], path: "top/channels" },
-  { kind: "channel", label: "Channels", platforms: ["youtube"], path: "top/channels" },
-];
+/** Each app gives one favorite; these are the kinds it can be, and which top list to read. */
+const KIND_INFO: Record<Kind, { label: string; path: string; square: boolean }> = {
+  show: { label: "Shows", path: "top/channels", square: false },
+  movie: { label: "Movies", path: "top/movies", square: false },
+  game: { label: "Games", path: "top/channels", square: false },
+  album: { label: "Albums", path: "top/albums", square: true },
+  song: { label: "Songs", path: "top/videos", square: true },
+  artist: { label: "Artists", path: "top/channels", square: true },
+  channel: { label: "Channels", path: "top/channels", square: true },
+};
+const APP_KINDS: Record<string, Kind[]> = {
+  netflix: ["show", "movie"], prime_video: ["show", "movie"], crunchyroll: ["show"],
+  spotify: ["album", "song", "artist"], youtube: ["channel"],
+  steam: ["game"], epic: ["game"], playstation: ["game"],
+};
 const VIS_LABEL: Record<Vis, string> = { public: "Everyone", friends: "Friends", private: "Only me" };
-const TOP_SHELF_MAX = 8;
 
 /** How big your collection is, from lifetime hours: exact thresholds, so it only ever says what's true. */
 const BINDINGS = [
@@ -265,29 +268,25 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
           {showTop && p.favorites !== null && (
             <ShelfRow label="Top shelf" binding={binding} control={edit && <VisPicker dark value={vis("favorites")} onChange={(v) => setVis("favorites", v)} label="Who sees your top shelf" />}>
               {p.banner.map((a) => <AppBook key={a.id} a={a} />)}
-              {(p.favorites ?? []).map((f, i) => (
-                <Cover key={`${f.title}-${i}`} f={f}
-                       onRemove={edit ? () => edit.setD({ ...edit.d, favorites: edit.d.favorites.filter((_, j) => j !== i) }) : undefined}
-                       onMove={edit ? (dir) => {
-                         const list = [...edit.d.favorites];
-                         const j = i + dir;
-                         if (j < 0 || j >= list.length) return;
-                         [list[i], list[j]] = [list[j], list[i]];
-                         edit.setD({ ...edit.d, favorites: list });
-                       } : undefined} />
-              ))}
-              {edit && edit.d.favorites.length < TOP_SHELF_MAX && (
-                <AddFavorite platforms={edit.mine} onPick={(f) => edit.setD({ ...edit.d, favorites: [...edit.d.favorites, f] })} />
-              )}
+              {edit ? (
+                // your own shelf: one slot per app, in shelf order (biggest first)
+                pickApps(edit.apps).map((a) => {
+                  const f = edit.d.favorites.find((x) => x.platform === a.id);
+                  const setPick = (v: Favorite | null) => {
+                    const rest = edit.d.favorites.filter((x) => x.platform !== a.id);
+                    const order = pickApps(edit.apps).map((x) => x.id);
+                    const next = v ? [...rest, v] : rest;
+                    edit.setD({ ...edit.d, favorites: next.sort((x, y) => order.indexOf(x.platform) - order.indexOf(y.platform)) });
+                  };
+                  return f
+                    ? <Cover key={a.id} f={f} app={a.name} onRemove={() => setPick(null)} onChange={(v) => setPick(v)} />
+                    : <AddFavorite key={a.id} app={a} onPick={setPick} />;
+                })
+              ) : (p.favorites ?? []).map((f, i) => <Cover key={`${f.platform}-${i}`} f={f} />)}
               {edit && <BannerChooser edit={edit} />}
             </ShelfRow>
           )}
 
-          {p.years && p.years.length > 0 && (
-            <ShelfRow label="The years" binding={binding} control={edit && <VisPicker dark value={vis("years")} onChange={(v) => setVis("years", v)} label="Who sees your years" />}>
-              <YearSpines years={p.years} apps={apps} />
-            </ShelfRow>
-          )}
 
           {p.apps !== null && trophies.length > 0 && (
             <ShelfRow label="Trophies" binding={binding}>
@@ -432,27 +431,35 @@ function AppBook({ a }: { a: ProfileApp }) {
   );
 }
 
-/** A favorite standing face-out, its real cover art; on your own shelf it can be moved or taken off. */
-function Cover({ f, onRemove, onMove }: { f: Favorite; onRemove?: () => void; onMove?: (dir: -1 | 1) => void }) {
+/** Apps that can give a favorite, biggest first. */
+const pickApps = (apps: ProfileApp[]) => [...apps].filter((a) => APP_KINDS[a.id]).sort((x, y) => (y.hours ?? -1) - (x.hours ?? -1));
+
+/** A favorite standing face-out with its real cover: posters for shows, movies and games, square art for
+ *  albums, songs, artists and channels. On your own shelf, click it to pick another or take it off. */
+function Cover({ f, app, onRemove, onChange }: { f: Favorite; app?: string; onRemove?: () => void; onChange?: (v: Favorite) => void }) {
   const c = shelfColors([f.platform])[f.platform];
+  const square = !!f.kind && KIND_INFO[f.kind as Kind]?.square;
+  const [open, setOpen] = useState(false);
+  const art = (
+    <div className={`${square ? "aspect-square" : "aspect-[2/3]"} w-full overflow-hidden border-2`} style={{ borderColor: CREAM, background: c.bg }}>
+      {f.image ? <img src={f.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+        : <span className="flex h-full items-center justify-center p-2 text-center font-shelf-display text-[22px] uppercase leading-none" style={{ color: c.fg }}>{f.title}</span>}
+    </div>
+  );
   return (
     <figure className="group relative m-0 w-[118px] shrink-0 sm:w-[132px]" title={f.subtitle ? `${f.title} · ${f.subtitle}` : f.title}>
-      <div className="aspect-[2/3] w-full overflow-hidden border-2" style={{ borderColor: CREAM, background: c.bg }}>
-        {f.image ? <img src={f.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-          : <span className="flex h-full items-center justify-center p-2 text-center font-shelf-display text-[22px] uppercase leading-none" style={{ color: c.fg }}>{f.title}</span>}
-      </div>
-      <figcaption className="absolute inset-x-0 bottom-0 translate-y-1 bg-[#141312]/90 px-2 py-1 font-shelf-mono text-[10px] uppercase leading-tight opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100" style={{ color: CREAM }}>
+      {onChange ? (
+        <button type="button" onClick={() => setOpen(true)} aria-label={`Change your ${app} pick (${f.title})`} className="shelf-focus block w-full">{art}</button>
+      ) : art}
+      <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 translate-y-1 bg-[#141312]/90 px-2 py-1 font-shelf-mono text-[10px] uppercase leading-tight opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100" style={{ color: CREAM }}>
         {f.title}
       </figcaption>
       {onRemove && (
-        <div className="absolute inset-x-1 top-1 flex justify-between opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-          <span className="flex gap-1">
-            <button type="button" onClick={() => onMove?.(-1)} aria-label={`Move ${f.title} left`} className="shelf-focus h-7 w-7 border-2 bg-[#141312] text-[13px] leading-none" style={{ borderColor: CREAM, color: CREAM }}>‹</button>
-            <button type="button" onClick={() => onMove?.(1)} aria-label={`Move ${f.title} right`} className="shelf-focus h-7 w-7 border-2 bg-[#141312] text-[13px] leading-none" style={{ borderColor: CREAM, color: CREAM }}>›</button>
-          </span>
-          <button type="button" onClick={onRemove} aria-label={`Take ${f.title} off the shelf`} className="shelf-focus h-7 w-7 rounded-full border-2 font-shelf-display text-[18px] leading-none" style={{ borderColor: INK, background: CREAM, color: INK }}>×</button>
-        </div>
+        <button type="button" onClick={onRemove} aria-label={`Take ${f.title} off the shelf`}
+                className="shelf-focus absolute right-1 top-1 h-7 w-7 rounded-full border-2 font-shelf-display text-[18px] leading-none sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                style={{ borderColor: INK, background: CREAM, color: INK }}>×</button>
       )}
+      {open && onChange && app && <PickModal app={{ id: f.platform, name: app }} onPick={(v) => { onChange(v); setOpen(false); }} onClose={() => setOpen(false)} />}
     </figure>
   );
 }
@@ -487,52 +494,54 @@ const SEARCH_ALL = 1000;         // the server's most per request
 /** "Rocket League®" -> "Rocket League": store trademark symbols aren't part of the name. */
 const cleanTitle = (t: string) => t.replace(/[™®©]/g, "").replace(/\s{2,}/g, " ").trim();
 
-function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPick: (f: Favorite) => void }) {
+/** An app's empty slot on your own shelf: "+ your Netflix pick", in that app's color. */
+function AddFavorite({ app, onPick }: { app: ProfileApp; onPick: (f: Favorite) => void }) {
   const [open, setOpen] = useState(false);
-  const kinds = SOURCES.filter((s) => platforms.some((x) => s.platforms.includes(x.id)));
-  const [kind, setKind] = useState<Kind | null>(null);
-  const active = kinds.find((k) => k.kind === kind) ?? kinds[0];
+  const c = shelfColors([app.id])[app.id];
+  return (
+    <div className="relative shrink-0">
+      <button type="button" onClick={() => setOpen(true)}
+              className="shelf-focus flex aspect-[2/3] w-[118px] flex-col items-center justify-center gap-2 border-[3px] border-dashed px-2 sm:w-[132px]"
+              style={{ borderColor: c.bg === CREAM || c.bg === "#EDE7DC" ? MUTED : c.bg, color: CREAM }}>
+        <span className="flex h-11 w-11 items-center justify-center rounded-full font-shelf-display text-[30px] leading-none" style={{ background: c.bg, color: c.fg }}>+</span>
+        <span className="text-center font-shelf-mono text-[11px] uppercase leading-tight">Your {app.name} pick</span>
+      </button>
+      {open && <PickModal app={app} onPick={(f) => { onPick(f); setOpen(false); }} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+/** Pick one thing from one app: its kinds as tabs, 40 at a time (40 more at the bottom), search covers all. */
+function PickModal({ app, onPick, onClose }: { app: { id: string; name: string }; onPick: (f: Favorite) => void; onClose: () => void }) {
+  const kinds = APP_KINDS[app.id] ?? [];
+  const [kind, setKind] = useState<Kind>(kinds[0]);
   const [filter, setFilter] = useState("");
-  // games: one list across every store (All games already matched them), so a game shows up once
-  const all = usePlatforms().data ?? [];
-  const combined = all.find((x) => x.id === "allgames" && x.has_data);
-  const sources = !active ? [] : active.kind === "game" && combined ? [combined] : platforms.filter((x) => active.platforms.includes(x.id));
-  // browsing: 40 at a time, 40 more each time you reach the bottom. Searching: everything you've played.
   const [pages, setPages] = useState(1);
   const searching = filter.trim().length > 0;
   const want = searching ? SEARCH_ALL : PAGE * pages;
-  useEffect(() => { setPages(1); }, [active?.kind]);
+  useEffect(() => { setPages(1); }, [kind]);
+  const info = KIND_INFO[kind];
   const q = useQuery<{ items: Candidate[]; more: boolean }>({
-    queryKey: ["fav-candidates", active?.kind, sources.map((s) => s.id).join(","), want],
-    enabled: open && sources.length > 0,
+    queryKey: ["fav-candidates", app.id, kind, want],
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      let more = false;
-      const lists = await Promise.all(sources.map(async (s) => {
-        const r = await getJson<TopResponse>(`/api/${active!.path}?platform=${s.id}&range=all&limit=${want}`);
-        if (r.items.length >= want) more = true;              // this app has more past what we asked for
-        return r.items.map((i) => {
-          const extra = i as unknown as Record<string, string | null | undefined>;
-          // only songs and albums need a second line (the artist); a show or game is just itself
-          const byline = active!.kind === "song" || active!.kind === "album" ? extra.artist ?? i.channel ?? null : null;
-          return { kind: active!.kind, title: cleanTitle(i.title ?? ""), subtitle: byline, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null,
-                   platform: s.id, time_s: i.time_s };
-        });
-      }));
-      // several apps make one list, ranked by time spent; the same title from two apps is listed once
+      const res = await getJson<TopResponse>(`/api/${info.path}?platform=${app.id}&range=all&limit=${want}`);
       const seen = new Set<string>();
-      const items = lists.flat().sort((a, b) => b.time_s - a.time_s).filter((x) => {
+      const items = res.items.map((i) => {
+        const extra = i as unknown as Record<string, string | null | undefined>;
+        const byline = kind === "song" || kind === "album" ? extra.artist ?? i.channel ?? null : null;
+        return { kind, title: cleanTitle(i.title ?? ""), subtitle: byline, image: i.avatar_url ?? i.thumb ?? extra.cover ?? null, platform: app.id };
+      }).filter((x) => {
         const key = x.title.toLowerCase().replace(/[^a-z0-9]+/g, "");
         if (!x.title || seen.has(key)) return false;
         seen.add(key);
         return true;
-      }).map(({ time_s: _t, ...c }) => c);
-      return { items, more };
+      });
+      return { items, more: res.items.length >= want };
     },
   });
   const shown = (q.data?.items ?? []).filter((x) => x.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const canMore = !searching && !!q.data?.more && !q.isFetching;
-  // one trip to the bottom asks for exactly one more page, however many scroll events fire
   const asked = useRef(false);
   useEffect(() => { asked.current = false; }, [q.data]);
   const onScroll = (e: React.UIEvent<HTMLUListElement>) => {
@@ -542,48 +551,38 @@ function AddFavorite({ platforms, onPick }: { platforms: PlatformSummary[]; onPi
       setPages((n) => n + 1);
     }
   };
-  if (!kinds.length) return null;
   return (
-    <div className="relative shrink-0">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-              className="shelf-focus flex aspect-[2/3] w-[118px] flex-col items-center justify-center gap-2 border-[3px] border-dashed sm:w-[132px]"
-              style={{ borderColor: MUSTARD, color: MUSTARD }}>
-        <span className="font-shelf-display text-[44px] leading-none">+</span>
-        <span className="px-2 text-center font-shelf-mono text-[11px] uppercase leading-tight">Add a favorite</span>
-      </button>
-      {open && (
-        <Modal title="Add to your top shelf" onClose={() => setOpen(false)} tall>
-          {/* every kind visible at once: they wrap onto a second line rather than scroll out of sight */}
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {kinds.map((k) => (
-              <button key={k.kind} type="button" onClick={() => setKind(k.kind)} aria-pressed={active?.kind === k.kind}
-                      className="shelf-focus h-8 shrink-0 border-2 px-3 font-shelf-display text-[17px] uppercase leading-none"
-                      style={{ borderColor: INK, background: active?.kind === k.kind ? INK : "transparent", color: active?.kind === k.kind ? PAPER : INK }}>{k.label}</button>
-            ))}
-          </div>
-          <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search everything you've played…" aria-label="Search"
-                 className="shelf-focus mt-3 h-10 w-full border-2 px-3 text-[15px] outline-none" style={{ borderColor: INK, background: CARD }} />
-          <ul onScroll={onScroll} className="m-0 mt-2 min-h-0 flex-1 list-none overflow-auto p-0">
-            {q.isLoading && <li className="py-2 text-[14px]">Loading…</li>}
-            {!q.isLoading && searching && !q.isFetching && !shown.length && <li className="py-2 text-[14px]" style={{ color: SOFT }}>Nothing you've played matches that.</li>}
-            {shown.map((x, i) => (
-              <li key={`${x.platform}-${i}`}>
-                <button type="button" onClick={() => { onPick(x); setOpen(false); setFilter(""); }}
-                        className="shelf-focus flex w-full items-center gap-3 px-1 py-1.5 text-left hover:bg-[#EDE3D0]">
-                  {x.image ? <img src={x.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-12 w-9 shrink-0 object-cover" /> : <span className="h-12 w-9 shrink-0" style={{ background: "#E3D8C2" }} />}
-                  <span className="min-w-0"><span className="block truncate text-[15px] font-bold">{x.title}</span><span className="block truncate text-[13px]" style={{ color: SOFT }}>{x.subtitle}</span></span>
-                </button>
-              </li>
-            ))}
-            {!searching && q.data?.more && (
-              <li className="py-3 text-center font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>
-                {q.isFetching ? "Loading more…" : <button type="button" onClick={() => setPages((n) => n + 1)} className="shelf-focus underline underline-offset-4">Load 40 more</button>}
-              </li>
-            )}
-          </ul>
-        </Modal>
+    <Modal title={`Your ${app.name} pick`} onClose={onClose} tall>
+      {kinds.length > 1 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {kinds.map((k) => (
+            <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={kind === k}
+                    className="shelf-focus h-8 shrink-0 border-2 px-3 font-shelf-display text-[17px] uppercase leading-none"
+                    style={{ borderColor: INK, background: kind === k ? INK : "transparent", color: kind === k ? PAPER : INK }}>{KIND_INFO[k].label}</button>
+          ))}
+        </div>
       )}
-    </div>
+      <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Search everything on ${app.name}…`} aria-label="Search"
+             className="shelf-focus mt-3 h-10 w-full border-2 px-3 text-[15px] outline-none" style={{ borderColor: INK, background: CARD }} />
+      <ul onScroll={onScroll} className="m-0 mt-2 min-h-0 flex-1 list-none overflow-auto p-0">
+        {q.isLoading && <li className="py-2 text-[14px]">Loading…</li>}
+        {!q.isLoading && searching && !q.isFetching && !shown.length && <li className="py-2 text-[14px]" style={{ color: SOFT }}>Nothing you've played matches that.</li>}
+        {shown.map((x, i) => (
+          <li key={`${x.title}-${i}`}>
+            <button type="button" onClick={() => onPick(x)} className="shelf-focus flex w-full items-center gap-3 px-1 py-1.5 text-left hover:bg-[#EDE3D0]">
+              {x.image ? <img src={x.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`${info.square ? "h-10 w-10" : "h-12 w-9"} shrink-0 object-cover`} />
+                : <span className={`${info.square ? "h-10 w-10" : "h-12 w-9"} shrink-0`} style={{ background: "#E3D8C2" }} />}
+              <span className="min-w-0"><span className="block truncate text-[15px] font-bold">{x.title}</span>{x.subtitle && <span className="block truncate text-[13px]" style={{ color: SOFT }}>{x.subtitle}</span>}</span>
+            </button>
+          </li>
+        ))}
+        {!searching && q.data?.more && (
+          <li className="py-3 text-center font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>
+            {q.isFetching ? "Loading more…" : <button type="button" onClick={() => setPages((n) => n + 1)} className="shelf-focus underline underline-offset-4">Load 40 more</button>}
+          </li>
+        )}
+      </ul>
+    </Modal>
   );
 }
 
@@ -618,51 +617,6 @@ function BannerChooser({ edit }: { edit: Edit }) {
         </Modal>
       )}
     </div>
-  );
-}
-
-/** One spine per year, as thick as its hours, colored by that year's biggest app; open one for the split. */
-function YearSpines({ years, apps }: { years: YearRow[]; apps: ProfileApp[] }) {
-  const [open, setOpen] = useState<number | null>(null);
-  const colors = shelfColors([...new Set([...apps.map((a) => a.id), ...years.flatMap((y) => Object.keys(y.by_app))])]);
-  const names = Object.fromEntries(apps.map((a) => [a.id, a.name]));
-  const max = Math.max(1, ...years.map((y) => y.hours));
-  return (
-    <>
-      {years.map((y) => {
-        const top = Object.entries(y.by_app).sort((a, b) => b[1] - a[1])[0]?.[0];
-        const c = top ? colors[top] : { bg: "#3A342C", fg: CREAM };
-        const w = 40 + Math.round(52 * Math.sqrt(y.hours / max));
-        const isOpen = open === y.year;
-        return (
-          <div key={y.year} className="relative shrink-0">
-            <button type="button" onClick={() => setOpen(isOpen ? null : y.year)} aria-expanded={isOpen}
-                    aria-label={`${y.year}: ${num(Math.round(y.hours))} hours`}
-                    className="shelf-focus shelf-tip flex h-[150px] flex-col items-center justify-between py-2.5"
-                    style={{ width: w, background: c.bg, color: c.fg, outline: isOpen ? `3px solid ${MUSTARD}` : undefined, outlineOffset: 2 }}>
-              <span className="flex flex-col items-center leading-none">
-                <span className="font-shelf-mono text-[11px]">{short(Math.round(y.hours))}</span>
-                <span className="mt-0.5 font-shelf-mono text-[9px] uppercase">hrs</span>
-              </span>
-              <span className="shelf-vertical font-shelf-display text-[30px] leading-none">{y.year}</span>
-            </button>
-            {isOpen && (
-              <Modal title={String(y.year)} onClose={() => setOpen(null)}>
-                <p className="m-0 mt-1 font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>{num(Math.round(y.hours))} hours</p>
-                <ul className="m-0 mt-3 list-none p-0">
-                  {Object.entries(y.by_app).sort((a, b) => b[1] - a[1]).map(([id, h]) => (
-                    <li key={id} className="flex items-center justify-between gap-2 py-0.5 text-[14px]">
-                      <span className="flex items-center gap-2"><span className="h-3 w-3" style={{ background: colors[id]?.bg }} />{names[id] ?? id}</span>
-                      <span className="font-shelf-mono text-[12px]">{num(Math.round(h))} h</span>
-                    </li>
-                  ))}
-                </ul>
-              </Modal>
-            )}
-          </div>
-        );
-      })}
-    </>
   );
 }
 
@@ -719,17 +673,29 @@ function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>
     <>
       <p className="m-0 font-shelf-display text-[44px] uppercase leading-none">{binding.name}</p>
       <p className="m-0 mt-1 text-[15px]" style={{ color: SOFT }}>{num(Math.round(total))} hours across every app</p>
-      <div className="mt-4 flex gap-1">
-        {BINDINGS.map((b) => (
-          <span key={b.name} className="h-3 flex-1" style={{ background: total >= b.from ? b.plank : "#E3D8C2" }} title={`${b.name}: ${num(b.from)}+ h`} />
-        ))}
-      </div>
+      {/* the four sizes as checkpoints: each named with the hours it takes; reached ones filled in */}
+      <ol className="m-0 mt-5 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4">
+        {BINDINGS.map((b) => {
+          const reached = total >= b.from;
+          const here = b.name === binding.name;
+          return (
+            <li key={b.name} className="relative border-2 px-2.5 pb-2 pt-2.5"
+                style={{ borderColor: INK, background: reached ? b.plank : "transparent", color: reached && b.name !== "Shelf" && b.name !== "Archive" ? CREAM : INK,
+                         outline: here ? `3px solid ${INK}` : undefined, outlineOffset: 2 }}>
+              <span className="block font-shelf-mono text-[10px] uppercase leading-none">{reached ? "✓ Reached" : "Not yet"}</span>
+              <span className="mt-1.5 block font-shelf-display text-[22px] uppercase leading-none">{b.name}</span>
+              <span className="mt-1 block font-shelf-mono text-[11px] uppercase leading-none">{b.from ? `${num(b.from)}+ hrs` : "Start"}</span>
+              {here && <span className="absolute -top-2.5 right-1.5 px-1.5 font-shelf-mono text-[10px] uppercase leading-[18px]" style={{ background: INK, color: CREAM }}>You're here</span>}
+            </li>
+          );
+        })}
+      </ol>
       {next ? (
         <>
           <div className="mt-4 h-3 border-2" style={{ borderColor: INK }}><div className="h-full" style={{ width: `${pct}%`, background: INK }} /></div>
-          <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase">{num(Math.ceil(next.from - total))} h to {next.name}</p>
+          <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase">{num(Math.ceil(next.from - total))} hrs to {next.name}</p>
         </>
-      ) : <p className="m-0 mt-3 font-shelf-mono text-[12px] uppercase">The biggest collection there is.</p>}
+      ) : <p className="m-0 mt-4 font-shelf-mono text-[12px] uppercase">The biggest collection there is.</p>}
     </>
   );
 }
