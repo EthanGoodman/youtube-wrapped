@@ -55,10 +55,13 @@ const VIS_LABEL: Record<Vis, string> = { public: "Everyone", friends: "Friends",
 
 /** How big your collection is, from lifetime hours: exact thresholds, so it only ever says what's true. */
 const BINDINGS = [
-  { name: "Shelf", from: 0, plank: "#CFC3AE", edge: "#A89C86" },
-  { name: "Bookcase", from: 100, plank: "#8C2F2B", edge: "#5E1C19" },
-  { name: "Library", from: 1000, plank: "#6B3F22", edge: "#3E2312" },
-  { name: "Archive", from: 10000, plank: "#C9A227", edge: "#8E6F12" },
+  { name: "Shelf", from: 0, plank: "#CFC3AE", edge: "#A89C86", fg: INK },
+  { name: "Bookcase", from: 500, plank: "#8C2F2B", edge: "#5E1C19", fg: CREAM },
+  { name: "Study", from: 2500, plank: "#2F6B5E", edge: "#1C443B", fg: CREAM },
+  { name: "Library", from: 10000, plank: "#6B3F22", edge: "#3E2312", fg: CREAM },
+  { name: "Archive", from: 25000, plank: "#C9A227", edge: "#8E6F12", fg: INK },
+  { name: "Citadel", from: 50000, plank: "#4B3B6B", edge: "#2E2343", fg: CREAM },
+  { name: "Alexandria", from: 100000, plank: "#1F3F73", edge: "#122649", fg: "#E9C46A" },
 ];
 const bindingOf = (hours: number) => {
   const i = BINDINGS.reduce((acc, b, j) => (hours >= b.from ? j : acc), 0);
@@ -390,7 +393,7 @@ function Identity({ p, binding, total, edit }: { p: Profile; binding: ReturnType
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2 font-shelf-mono text-[13px] uppercase">
           <span style={{ color: MUTED }}>@{p.username}</span>
-          {total > 0 && <span className="px-2 py-0.5" style={{ background: binding.plank, color: binding.name === "Shelf" || binding.name === "Archive" ? INK : CREAM }}>{binding.name} · {num(Math.round(total))} hrs</span>}
+          {total > 0 && <span className="px-2 py-0.5" style={{ background: binding.plank, color: binding.fg }}>{binding.name} · {num(Math.round(total))} hrs</span>}
           {edit ? (
             <button type="button" role="switch" aria-checked={edit.d.account_private} aria-label="Private account"
                     onClick={() => edit.setD({ ...edit.d, account_private: !edit.d.account_private })}
@@ -635,44 +638,68 @@ function AppsRecord({ apps, edit, vis, setVis }: { apps: ProfileApp[]; edit?: Ed
   );
 }
 
-/* The road through the four collection sizes: along the top, round a bend, back along the bottom. */
-const ROAD = { x0: 44, x1: 312, top: 62, r: 62, x2: 52 };
-const ROAD_TOP = ROAD.x1 - ROAD.x0;
-const ROAD_BEND = Math.PI * ROAD.r;
-const ROAD_LEN = ROAD_TOP + ROAD_BEND + (ROAD.x1 - ROAD.x2);
-const ROAD_D = `M ${ROAD.x0} ${ROAD.top} H ${ROAD.x1} A ${ROAD.r} ${ROAD.r} 0 0 1 ${ROAD.x1} ${ROAD.top + 2 * ROAD.r} H ${ROAD.x2}`;
-/** Where each size sits along the road (distance from the start). */
-const STOP_AT = [0, ROAD_TOP * 0.62, ROAD_TOP + ROAD_BEND / 2, ROAD_LEN];
-function roadPoint(d: number): { x: number; y: number } {
-  if (d <= ROAD_TOP) return { x: ROAD.x0 + d, y: ROAD.top };
-  if (d <= ROAD_TOP + ROAD_BEND) {
-    const t = (d - ROAD_TOP) / ROAD.r;                       // angle round the bend, from the top
-    return { x: ROAD.x1 + ROAD.r * Math.sin(t), y: ROAD.top + ROAD.r - ROAD.r * Math.cos(t) };
+/* The road through the collection sizes: along the top, round a bend, back across the middle, round
+   another bend, and out along the bottom. */
+const ROAD = { left: 44, right: 316, inL: 88, end: 360, top: 62, r: 52 };
+const ROW = (n: number) => ROAD.top + 2 * ROAD.r * n;
+const ROAD_SEGS = [
+  { kind: "line" as const, from: ROAD.left, to: ROAD.right, y: ROW(0) },
+  { kind: "arc" as const, cx: ROAD.right, cy: ROW(0) + ROAD.r, side: 1 },
+  { kind: "line" as const, from: ROAD.right, to: ROAD.inL, y: ROW(1) },
+  { kind: "arc" as const, cx: ROAD.inL, cy: ROW(1) + ROAD.r, side: -1 },
+  { kind: "line" as const, from: ROAD.inL, to: ROAD.end, y: ROW(2) },
+];
+const segLen = (g: (typeof ROAD_SEGS)[number]) => (g.kind === "line" ? Math.abs(g.to - g.from) : Math.PI * ROAD.r);
+const ROAD_LEN = ROAD_SEGS.reduce((t, g) => t + segLen(g), 0);
+const ROAD_D = `M ${ROAD.left} ${ROW(0)} H ${ROAD.right} A ${ROAD.r} ${ROAD.r} 0 0 1 ${ROAD.right} ${ROW(1)} H ${ROAD.inL} A ${ROAD.r} ${ROAD.r} 0 0 0 ${ROAD.inL} ${ROW(2)} H ${ROAD.end}`;
+function roadPoint(d: number): { x: number; y: number; seg: number } {
+  let left = Math.max(0, Math.min(d, ROAD_LEN));
+  for (let i = 0; i < ROAD_SEGS.length; i++) {
+    const g = ROAD_SEGS[i];
+    const len = segLen(g);
+    if (left <= len || i === ROAD_SEGS.length - 1) {
+      if (g.kind === "line") return { x: g.from + Math.sign(g.to - g.from) * left, y: g.y, seg: i };
+      const t = left / ROAD.r;                                // angle round the bend, from its top
+      return { x: g.cx + g.side * ROAD.r * Math.sin(t), y: g.cy - ROAD.r * Math.cos(t), seg: i };
+    }
+    left -= len;
   }
-  return { x: ROAD.x1 - (d - ROAD_TOP - ROAD_BEND), y: ROAD.top + 2 * ROAD.r };
+  return { x: ROAD.end, y: ROW(2), seg: ROAD_SEGS.length - 1 };
 }
+/** Where each size sits along the road: two on the top stretch, one on each bend, one mid-road, two on the bottom. */
+const SEG_START = ROAD_SEGS.map((_, i) => ROAD_SEGS.slice(0, i).reduce((t, g) => t + segLen(g), 0));
+const STOP_AT = [
+  0,
+  SEG_START[0] + segLen(ROAD_SEGS[0]) * 0.6,
+  SEG_START[1] + segLen(ROAD_SEGS[1]) / 2,
+  SEG_START[2] + segLen(ROAD_SEGS[2]) / 2,
+  SEG_START[3] + segLen(ROAD_SEGS[3]) / 2,
+  SEG_START[4] + segLen(ROAD_SEGS[4]) * 0.45,
+  ROAD_LEN,
+];
 
-/** Collection size as a road trip: Shelf, Bookcase, Library, Archive are stops along a winding road, the
- *  stretch you've covered is inked in, and a marker shows how far you are toward the next stop. */
+/** Collection size as a road trip: each size is a stop along a winding road, the stretch you've covered
+ *  is inked in, and a pin shows how far you are toward the next stop. */
 function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>; total: number }) {
   const next = binding.next;
   const i = BINDINGS.findIndex((b) => b.name === binding.name);
   const frac = next ? Math.min(1, Math.max(0, (total - binding.from) / (next.from - binding.from))) : 0;
   const at = next ? STOP_AT[i] + frac * (STOP_AT[i + 1] - STOP_AT[i]) : ROAD_LEN;
   const you = roadPoint(at);
-  // labels: above the top stretch, inside the bend, below the bottom stretch
+  // labels: above the top stretch, inside each bend, below the middle and bottom stretches
   const label = (j: number) => {
     const pt = roadPoint(STOP_AT[j]);
-    if (j === 2) return { x: pt.x - 26, y: pt.y - 4, anchor: "end" as const };
-    return pt.y === ROAD.top ? { x: pt.x, y: pt.y - 30, anchor: "middle" as const } : { x: pt.x, y: pt.y + 40, anchor: "middle" as const };
+    const g = ROAD_SEGS[pt.seg];
+    if (g.kind === "arc") return { x: pt.x - g.side * 26, y: pt.y - 4, anchor: g.side > 0 ? "end" as const : "start" as const };
+    return pt.seg === 0 ? { x: pt.x, y: pt.y - 30, anchor: "middle" as const } : { x: pt.x, y: pt.y + 40, anchor: "middle" as const };
   };
   return (
     <>
       <p className="m-0 font-shelf-display text-[44px] uppercase leading-none">{binding.name}</p>
       <p className="m-0 mt-1 text-[15px]" style={{ color: SOFT }}>{num(Math.round(total))} hours across every app</p>
-      <svg viewBox="0 0 400 252" className="mt-3 block h-auto w-full" role="img"
+      <svg viewBox={`0 0 400 ${ROW(2) + 62}`} className="mt-3 block h-auto w-full" role="img"
            aria-label={`${binding.name}: ${BINDINGS.map((b) => `${b.name} at ${b.from ? `${num(b.from)} hours` : "the start"}`).join(", ")}`}>
-        {/* the road, the stretch you've covered, and the dashes still ahead */}
+        {/* the road, the dashes still ahead, and the stretch you've covered */}
         <path d={ROAD_D} fill="none" stroke="#E6DAC3" strokeWidth={18} strokeLinecap="round" />
         <path d={ROAD_D} fill="none" stroke={INK} strokeWidth={2} strokeDasharray="6 7" />
         <path d={ROAD_D} fill="none" stroke={INK} strokeWidth={8} strokeLinecap="round" pathLength={ROAD_LEN}
@@ -684,7 +711,7 @@ function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>
           return (
             <g key={b.name}>
               <circle cx={pt.x} cy={pt.y} r={15} fill={reached ? b.plank : PAPER} stroke={INK} strokeWidth={3} />
-              {reached && <path d={`M ${pt.x - 6} ${pt.y} l 4 4.5 l 8 -9`} fill="none" stroke={b.name === "Shelf" || b.name === "Archive" ? INK : CREAM} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />}
+              {reached && <path d={`M ${pt.x - 6} ${pt.y} l 4 4.5 l 8 -9`} fill="none" stroke={b.fg} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />}
               <text x={l.x} y={l.y} textAnchor={l.anchor} className="font-shelf-display" fontSize={22} fill={reached ? INK : SOFT}>{b.name.toUpperCase()}</text>
               <text x={l.x} y={l.y + 14} textAnchor={l.anchor} className="font-shelf-mono" fontSize={10.5} fill={SOFT}>{b.from ? `${num(b.from)}+ HRS` : "START"}</text>
             </g>
