@@ -122,6 +122,52 @@ export const GUIDES: Record<string, Guide> = {
       "The download is only available for about 4 days.",
     ],
   },
+  // the official ways to ask for your data (the shelf doesn't read these files yet: they're being requested to see what's in them)
+  playstation: {
+    wait: "Up to 7 days",
+    link: { href: "https://www.playstation.com/en-us/support/account/data-request/", label: "How Sony's data request works" },
+    steps: [
+      "Sign in to Account Management on playstation.com.",
+      "Open Privacy Settings, then Data Access Requests, then Request Data, and press OK.",
+      "Sony emails your sign-in address twice: once to confirm, then again when it's ready.",
+      "Open the second email's link and sign in. An Excel file downloads.",
+    ],
+    pick: ["Privacy Settings", "Data Access Requests", "Request Data"],
+    file: "the Excel file Sony sends",
+    heads: [
+      "The download link works for 7 days after the second email.",
+      "The shelf doesn't read this file yet.",
+    ],
+  },
+  epic: {
+    link: { href: "https://www.epicgames.com/account/personal", label: "Open your Epic account" },
+    steps: [
+      "Sign in, scroll to Download account information and press Request Download.",
+      "Epic emails you when it's ready. Follow the link and sign in again.",
+      "Under Download account information, press Download file.",
+      "Enter the code or password Epic emails you, then save the PDF.",
+    ],
+    pick: ["Download account information", "Request Download"],
+    file: "the PDF Epic sends",
+    heads: [
+      "The PDF is locked with the code or password from Epic's email.",
+      "The shelf doesn't read this file yet.",
+    ],
+  },
+  crunchyroll: {
+    link: { href: "https://help.crunchyroll.com/hc/en-us/articles/34292052724884-Data-Privacy", label: "Crunchyroll's data privacy page" },
+    steps: [
+      "Open the form for where you live: US states, UK and EU (GDPR), or Brazil (LGPD).",
+      "Ask for a copy of your personal data, including your watch history.",
+      "Confirm the email Crunchyroll or Sony sends, or the request may not start.",
+      "Save whatever file comes back.",
+    ],
+    heads: [
+      "There's no download button: this is a privacy request, so it can take a while.",
+      "Forms only cover some regions.",
+      "The shelf doesn't read this file yet.",
+    ],
+  },
   steam: {
     wait: "Ready right away",
     link: { href: "https://steamcommunity.com/dev/apikey", label: "Get a Steam Web API key" },
