@@ -7,9 +7,9 @@ import { HubLink } from "../../platform";
 import { waitLabel } from "./EmptySlot";
 
 /** flat: the phone's lying-flat list; slab: a dashed magazine on top of the magazine stack (opens upward) */
-interface Props { views: PlatformSummary[]; toAdd: PlatformSummary[]; w: number; h: number; flat?: boolean; slab?: boolean }
+interface Props { views: PlatformSummary[]; toAdd: PlatformSummary[]; w: number; h: number; flat?: boolean; slab?: boolean; onHide?: (id: string) => void }
 
-export function MoreSlot({ views, toAdd, w, h, flat = false, slab = false }: Props) {
+export function MoreSlot({ views, toAdd, w, h, flat = false, slab = false, onHide }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -51,11 +51,15 @@ export function MoreSlot({ views, toAdd, w, h, flat = false, slab = false }: Pro
           {toAdd.length > 0 && (
             <ul className="flex flex-col pt-1">
               {toAdd.map((p) => (
-                <li key={p.id}>
-                  <HubLink to={`/sources?add=${p.id}`} className="shelf-focus flex items-center justify-between gap-3 px-3 py-2 text-[15px] text-[#EDE7DC] no-underline hover:bg-[#2A2622]">
+                <li key={p.id} className="flex items-center">
+                  <HubLink to={`/sources?add=${p.id}`} className="shelf-focus flex min-w-0 flex-1 items-center justify-between gap-3 px-3 py-2 text-[15px] text-[#EDE7DC] no-underline hover:bg-[#2A2622]">
                     <span>+ {p.name}</span>
                     <span className="font-shelf-mono text-[11px] uppercase text-[#A39B8D]">{waitLabel(p)}</span>
                   </HubLink>
+                  {onHide && (
+                    <button type="button" onClick={() => onHide(p.id)} aria-label={`Take ${p.name} off your shelf`}
+                            className="shelf-focus shrink-0 px-2.5 py-2 font-shelf-mono text-[11px] uppercase text-[#A39B8D] underline-offset-2 hover:text-[#EDE7DC] hover:underline">Hide</button>
+                  )}
                 </li>
               ))}
             </ul>

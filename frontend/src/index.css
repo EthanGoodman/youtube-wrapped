@@ -74,7 +74,7 @@ body {
 .shelf-page { animation: shelf-in 300ms ease-out; }
 @keyframes shelf-in { from { opacity: 0; } to { opacity: 1; } }
 .shelf-lift { transition: transform 150ms ease-out, border-color 150ms ease-out; }
-.shelf-lift:hover, .shelf-lift:focus-visible { transform: translateY(-8px); }
+.shelf-lift:hover, .shelf-lift:focus-visible, .shelf-lift:focus-within { transform: translateY(-8px); }
 /* a standing spine tips its top toward you, as if a finger hooked it to pull it out; the same
    perspective as the 3D book (--book-d), so clicking carries on from exactly this pose */
 .shelf-tip { transform-origin: 50% 100%; transition: transform 160ms ease-out; }
@@ -87,7 +87,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .shelf-page { animation: none; }
   .shelf-lift { transition: none; }
-  .shelf-lift:hover, .shelf-lift:focus-visible { transform: none; }
+  .shelf-lift:hover, .shelf-lift:focus-visible, .shelf-lift:focus-within { transform: none; }
   .shelf-tip { transition: none; }
   .shelf-tip:hover, .shelf-tip:focus-visible { transform: none; }
 }

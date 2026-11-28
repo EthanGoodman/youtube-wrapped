@@ -287,3 +287,16 @@ def test_one_favorite_per_kind(env):
     assert r.status_code == 422 and "One favorite per kind" in r.text
     no_kind = [{"title": "Severance", "platform": "netflix"}]
     assert save(env, favorites=no_kind).status_code == 422
+
+
+# ------------------------------------------------------------------ apps kept off your shelf
+
+def test_hidden_apps_are_yours_alone(env):
+    assert env.get("/api/profile/hidden-apps").json() == {"apps": []}
+    r = env.put("/api/profile/hidden-apps", json={"apps": ["netflix", "tiktok", "netflix"]}, headers=csrf(env))
+    assert r.json() == {"apps": ["netflix", "tiktok"]}
+    assert env.get("/api/profile/hidden-apps").json() == {"apps": ["netflix", "tiktok"]}
+    assert env.put("/api/profile/hidden-apps", json={"apps": ["nope"]}, headers=csrf(env)).status_code == 422
+    assert env.put("/api/profile/hidden-apps", json={"apps": []}).status_code == 403          # needs the CSRF token
+    assert stranger(env).get("/api/profile/hidden-apps").status_code == 401
+    assert "hidden_apps" not in stranger(env).get("/api/profiles/ada").json()

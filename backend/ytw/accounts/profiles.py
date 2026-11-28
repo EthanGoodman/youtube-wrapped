@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     taste          TEXT NOT NULL DEFAULT '{}',   -- {kind: [{title, key, platform, image}]}, top 25 each, for matching
     discoverable   INTEGER NOT NULL DEFAULT 1,   -- "Show me in Explore": search, matches, lists
     leaderboard_public INTEGER NOT NULL DEFAULT 0,   -- on the Everyone leaderboard (opt-in)
+    hidden_apps    TEXT NOT NULL DEFAULT '[]',   -- apps you'll never add: kept off your shelf (only you see this)
     updated_at     REAL NOT NULL
 );
 """
@@ -90,6 +91,10 @@ class ProfileBody(BaseModel):
     visibility: dict[str, Vis] = Field(default_factory=dict)
 
 
+class HiddenAppsBody(BaseModel):
+    apps: list[str] = Field(default_factory=list, max_length=60)
+
+
 class AppsBody(BaseModel):
     apps: list[AppNumbers] = Field(max_length=40)
     years: list[YearNumbers] = Field(default_factory=list, max_length=100)
@@ -115,7 +120,8 @@ class Profiles:
             acc.store.conn.executescript(SCHEMA)
             cols = {c[1] for c in acc.store.conn.execute("PRAGMA table_info(profiles)")}
             for col, ddl in (("years", "TEXT NOT NULL DEFAULT '[]'"), ("taste", "TEXT NOT NULL DEFAULT '{}'"),
-                             ("discoverable", "INTEGER NOT NULL DEFAULT 1"), ("leaderboard_public", "INTEGER NOT NULL DEFAULT 0")):
+                             ("discoverable", "INTEGER NOT NULL DEFAULT 1"), ("leaderboard_public", "INTEGER NOT NULL DEFAULT 0"),
+                             ("hidden_apps", "TEXT NOT NULL DEFAULT '[]'")):
                 if col not in cols:                       # profiles saved before this column existed
                     acc.store.conn.execute(f"ALTER TABLE profiles ADD COLUMN {col} {ddl}")
         self.social = SocialStore(acc.store)
@@ -125,9 +131,9 @@ class Profiles:
         if r is None:
             return {"user_id": user_id, "display_name": None, "bio": None, "avatar": None, "account_private": 0,
                     "banner_apps": [], "favorites": [], "apps": [], "years": [], "visibility": dict(DEFAULT_VIS),
-                    "taste": {}, "discoverable": 1, "leaderboard_public": 0}
+                    "taste": {}, "discoverable": 1, "leaderboard_public": 0, "hidden_apps": []}
         d = dict(r)
-        for k in ("banner_apps", "favorites", "apps", "years", "visibility", "taste"):
+        for k in ("banner_apps", "favorites", "apps", "years", "visibility", "taste", "hidden_apps"):
             d[k] = json.loads(d[k])
         if isinstance(d["favorites"], dict):            # saved before the top shelf: {kind: item}
             d["favorites"] = [{**v, "kind": k} for k, v in d["favorites"].items() if v]
@@ -140,12 +146,12 @@ class Profiles:
         with self.acc.store.lock:
             self.acc.store.conn.execute(
                 "INSERT OR REPLACE INTO profiles (user_id, display_name, bio, avatar, account_private, banner_apps, "
-                "favorites, apps, years, visibility, taste, discoverable, leaderboard_public, updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "favorites, apps, years, visibility, taste, discoverable, leaderboard_public, hidden_apps, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (user_id, cur["display_name"], cur["bio"], cur["avatar"], int(bool(cur["account_private"])),
                  json.dumps(cur["banner_apps"]), json.dumps(cur["favorites"]), json.dumps(cur["apps"]),
                  json.dumps(cur["years"]), json.dumps(cur["visibility"]), json.dumps(cur["taste"]),
-                 int(bool(cur["discoverable"])), int(bool(cur["leaderboard_public"])), time.time()))
+                 int(bool(cur["discoverable"])), int(bool(cur["leaderboard_public"])), json.dumps(cur["hidden_apps"]), time.time()))
 
     # -- people --------------------------------------------------------------------------------
     def relation(self, owner_id: str, viewer_id: str | None, p: dict | None = None) -> Relation:
@@ -359,6 +365,23 @@ def router(acc: Accounts, prof: Profiles) -> APIRouter:
             years.append({"year": y.year, "hours": round(y.hours, 1), "by_app": {a: round(h, 1) for a, h in y.by_app.items()}})
         prof.save(u.id, apps=apps, years=sorted(years, key=lambda y: y["year"]))
         return {"apps": len(apps), "years": len(years)}
+
+    @r.get("/api/profile/hidden-apps")
+    def get_hidden_apps(request: Request):
+        """Apps you've taken off your shelf. Only ever shown to you."""
+        found = current_session(acc, request)
+        if found is None:
+            raise HTTPException(401, "Sign in first.")
+        return {"apps": prof.row(found[1].id)["hidden_apps"]}
+
+    @r.put("/api/profile/hidden-apps")
+    def put_hidden_apps(body: HiddenAppsBody, sess=Depends(owner_session)):
+        s, u = sess
+        apps = list(dict.fromkeys(body.apps))
+        if any(not _known(a) for a in apps):
+            raise HTTPException(422, "Unknown app.")
+        prof.save(u.id, hidden_apps=apps)
+        return {"apps": apps}
 
     @r.post("/api/profile/avatar")
     async def upload_avatar(request: Request):

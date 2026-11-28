@@ -8,6 +8,7 @@ import { ApiError, DataSource, Job, PlatformSummary, sendJson, uploadFile, usePl
 import { compact, date, num } from "../format";
 import { HubLink } from "../platform";
 import { MainNav } from "../social/parts";
+import { useHiddenApps } from "../components/shelf/hidden";
 import { shelfColors } from "../themes";
 import { shortWait } from "../components/shelf/scale";
 import { headline } from "../components/shelf/Spine";
@@ -54,6 +55,7 @@ function waitOf(e: Entry): string {
 }
 
 export function Sources() {
+  const { hidden, show } = useHiddenApps();
   const q = useSources();
   const platforms = usePlatforms().data ?? [];
   const qc = useQueryClient();
@@ -127,12 +129,18 @@ export function Sources() {
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {shown.map((e) => (
-            <Jacket key={e.id} e={e} color={colors[e.id]} on={e.id === picked} onPick={() => pick(e.id)} />
+            <Jacket key={e.id} e={e} color={colors[e.id]} on={e.id === picked} onPick={() => pick(e.id)} hidden={hidden.has(e.id)} />
           ))}
           {q.isLoading && Array.from({ length: 5 }, (_, i) => <div key={i} className="h-[220px] border-2 border-dashed border-[#2C2925]" />)}
         </div>
 
         <div ref={cardRef} className="scroll-mt-6">
+          {current && hidden.has(current.id) && !hasData(current) && (
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-2 border-dashed border-[#5C554B] px-5 py-3">
+              <span className="text-[16px]">{current.name} is hidden from your shelf.</span>
+              <button type="button" onClick={() => show(current.id)} className="shelf-focus h-10 bg-[#EDE7DC] px-4 text-[15px] font-bold text-[#141312] hover:bg-white">Show on shelf</button>
+            </div>
+          )}
           {current && (current.source
             ? <SourceCard key={current.id} s={current.source} shelf={current.platform} keychain={q.data?.keychain ?? "your OS keychain"} color={colors[current.id]} onClose={() => pick(current.id)} />
             : <PlannedCard key={current.id} p={current.planned!} color={colors[current.id]} onClose={() => pick(current.id)} />)}
@@ -151,10 +159,11 @@ function groupOf(family: string): string {
 const hasData = (e: Entry) => !!(e.source?.status.has_data || (e.source && e.platform?.has_data));
 
 /** An app as a book jacket: its spine color, its name, and where it stands. */
-function Jacket({ e, color, on, onPick }: { e: Entry; color: { bg: string; fg: string }; on: boolean; onPick: () => void }) {
+function Jacket({ e, color, on, onPick, hidden = false }: { e: Entry; color: { bg: string; fg: string }; on: boolean; onPick: () => void; hidden?: boolean }) {
   const has = hasData(e);
   const soon = !e.source;
-  const status = has && e.platform ? headline(e.platform) : has ? `${compact(e.source!.status.rows)} entries` : soon ? "Coming soon" : waitOf(e) || "Not added";
+  const status = has && e.platform ? headline(e.platform) : has ? `${compact(e.source!.status.rows)} entries`
+    : hidden ? "Hidden from your shelf" : soon ? "Coming soon" : waitOf(e) || "Not added";
   return (
     <button type="button" onClick={onPick} aria-expanded={on} aria-controls={`card-${e.id}`}
             className={`shelf-focus shelf-lift group relative flex h-[200px] flex-col [container-type:inline-size] justify-between overflow-hidden p-4 text-left sm:h-[220px] ${on ? "-translate-y-2" : ""}`}

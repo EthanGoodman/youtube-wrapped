@@ -15,6 +15,7 @@ import { Spine, headline, hoursOf, isCounted, monthYear, sizeHours } from "../co
 import { SHELF_MAX_H, fitShelf, shelfHeight, slotHeight, spineSize, waitRank } from "../components/shelf/scale";
 import { OthersSpine } from "../components/shelf/Others";
 import { MoreSlot } from "../components/shelf/MoreSlot";
+import { useHiddenApps } from "../components/shelf/hidden";
 import { useMe } from "../account/AccountPages";
 import { MainNav } from "../social/parts";
 import { MAGAZINE_W, MagazineStack } from "../components/shelf/Magazines";
@@ -84,6 +85,7 @@ export function Hub() {
   const qc = useQueryClient();
   const phone = useMedia("(max-width: 639px)");
   const tablet = useMedia("(max-width: 1023px)");
+  const { hidden, hide, show } = useHiddenApps();
 
   const all = q.data ?? [];
   const views = all.filter((p) => p.shelf === false && p.has_data);      // All games: in the More menu, not a book
@@ -95,7 +97,7 @@ export function Hub() {
   const notYet = [
     ...list.filter((p) => p.implemented && !p.has_data).sort((a, b) => waitRank(a.export_wait) - waitRank(b.export_wait)),
     ...list.filter((p) => !p.implemented && p.issue),
-  ];
+  ].filter((p) => !hidden.has(p.id));          // apps you took off your shelf (back from Add an app)
   const firstVisit = !!q.data && withData.length === 0;
   // room under the shelf: lift room + plank + page padding (+ the "Add your first app" button)
   const [shelfRef, maxH] = useShelfHeight(!phone && !q.isLoading, firstVisit ? 144 : 72);
@@ -198,23 +200,35 @@ export function Hub() {
                     {magazines.length > 0 && (
                       <div className={phone ? "w-full" : "ml-4"}>
                         <MagazineStack items={magazines} colors={colors} flat={phone}
-                                       top={moreOnStack ? <MoreSlot views={views} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} slab /> : undefined} />
+                                       top={moreOnStack ? <MoreSlot views={views} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} slab onHide={hide} /> : undefined} />
                       </div>
                     )}
                     {slots.map((p, i) => (
                       <div key={p.id} className={!phone && i === 0 && ready.length ? "ml-6" : phone ? "w-full" : ""}>
-                        <EmptySlot p={p} w={slotSize.w} h={slotSize.h} flat={phone} />
+                        <EmptySlot p={p} w={slotSize.w} h={slotSize.h} flat={phone} onHide={() => hide(p.id)} />
                       </div>
                     ))}
                     {firstVisit && more > 0 && <div className={phone ? "w-full" : ""}><EmptySlot more={more} w={slotSize.w} h={slotSize.h} flat={phone} /></div>}
                     {moreSlot && !moreOnStack && (
                       <div className={phone ? "w-full" : !slots.length && withData.length ? "ml-6" : ""}>
-                        <MoreSlot views={views} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} flat={phone} />
+                        <MoreSlot views={views} toAdd={notYet.slice(slots.length)} w={slotSize.w} h={slotSize.h} flat={phone} onHide={hide} />
                       </div>
                     )}
                   </>
                 )}
               </Shelf>
+              {(() => {
+                const off = list.filter((p) => hidden.has(p.id) && !p.has_data);
+                return off.length > 0 && (
+                  <p className="m-0 mt-4 flex flex-wrap items-center gap-x-2 gap-y-1.5 font-shelf-mono text-[12px] uppercase text-[#A39B8D]">
+                    <span>Hidden from your shelf:</span>
+                    {off.map((p) => (
+                      <button key={p.id} type="button" onClick={() => show(p.id)} aria-label={`Put ${p.name} back on your shelf`}
+                              className="shelf-focus border border-dashed border-[#5C554B] px-2 py-1 uppercase text-[#EDE7DC] hover:border-[#EDE7DC]">+ {p.name}</button>
+                    ))}
+                  </p>
+                );
+              })()}
               {firstVisit && (
                 <HubLink to="/sources"
                          className="shelf-focus mt-6 inline-flex h-12 items-center bg-[#EDE7DC] px-6 text-[16px] font-bold text-[#141312] hover:bg-white">
