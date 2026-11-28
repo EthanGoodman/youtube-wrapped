@@ -26,9 +26,10 @@ class Steam(Connector):
         """This check's library snapshot (the day's last one stands) plus achievements and genres for games played since the last fetch."""
         from . import api
         key, who = secrets.get("STEAM_API_KEY"), secrets.get("STEAM_PROFILE")
-        if not key or not who:
-            raise ConnectorError("Save your Steam API key and profile first: python backend/cli.py secrets set STEAM_API_KEY, "
-                                 "then python backend/cli.py secrets set STEAM_PROFILE (your steamcommunity.com profile link)")
+        if not key:
+            raise ConnectorError("This server has no Steam Web API key yet (the site's STEAM_API_KEY setting).")
+        if not who:
+            raise ConnectorError("Sign in through Steam first.")
         fetch = api.http_fetcher(key)
         try:
             steam_id = api.resolve_id(fetch, who)

@@ -25,7 +25,8 @@ LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # API paths that need no token: they expose nothing personal, or are browser navigations that can't
 # carry a header (Google sign-in sends the browser there and back; both are rate-limited and state-checked)
-PUBLIC_API = frozenset({"/api/build", "/api/account/google/start", "/api/account/google/callback"})
+PUBLIC_API = frozenset({"/api/build", "/api/account/google/start", "/api/account/google/callback",
+                        "/api/steam/login", "/api/steam/callback"})     # Steam sign-in: plain page visits, no token header
 
 CSP = "; ".join([
     "default-src 'self'",

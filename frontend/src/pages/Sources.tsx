@@ -229,7 +229,9 @@ function SourceCard({ s, shelf, keychain, color, onClose }: { s: DataSource; she
         <div className="flex flex-col gap-5 p-5 sm:p-7" style={{ background: PAPER }}>
           {s.sync && <SyncLine s={s} busy={running} onChange={refresh} onRun={() => run("sync")} />}
           {s.can.upload && <DropZone disabled={running || progress !== null} progress={progress} onFile={upload} file={guide.file} />}
-          {s.secrets.filter((sec) => !sec.name.endsWith("_REFRESH_TOKEN")).map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}
+          {s.id === "steam" && <SteamSignIn signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh} />}
+          {s.secrets.filter((sec) => !sec.name.endsWith("_REFRESH_TOKEN") && !(s.id === "steam" && sec.name.startsWith("STEAM_")))
+            .map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}
 
           <div className="flex flex-wrap items-center gap-2">
             {s.can.fetch && (
@@ -400,6 +402,31 @@ function SyncLine({ s, busy, onChange, onRun }: { s: DataSource; busy: boolean; 
         </span>
       </div>
       {sync.last_error && <p className="m-0 mt-1 text-[14px]" style={{ color: RED }}>{sync.last_error}</p>}
+    </div>
+  );
+}
+
+/** Steam's own sign-in instead of an API key and a profile link. */
+function SteamSignIn({ signedIn, onChange }: { signedIn: boolean; onChange: () => void }) {
+  const [params] = useSearchParams();
+  const result = params.get("steam");
+  const said = result === "ok" ? null : result === "cancelled" ? "Steam sign-in was cancelled."
+    : result === "expired" ? "That sign-in took too long. Try again." : result ? "Steam couldn't confirm that sign-in. Try again." : null;
+  return (
+    <div>
+      {signedIn ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
+          <span className="font-semibold" style={{ color: "#2E6B63" }}>✓ Signed in through Steam</span>
+          <button type="button" onClick={async () => { await sendJson("DELETE", "/api/secrets/STEAM_PROFILE"); onChange(); }}
+                  className="shelf-focus ml-auto font-shelf-mono text-[12px] uppercase underline underline-offset-4">Sign out</button>
+        </div>
+      ) : (
+        <a href="/api/steam/login" className="shelf-focus inline-flex h-12 items-center gap-2 px-5 text-[16px] font-bold no-underline hover:opacity-90"
+           style={{ background: "#1B2838", color: "#FFFFFF" }}>
+          Sign in through Steam
+        </a>
+      )}
+      {said && <p role="alert" className="m-0 mt-2 text-[14px]" style={{ color: RED }}>{said}</p>}
     </div>
   );
 }

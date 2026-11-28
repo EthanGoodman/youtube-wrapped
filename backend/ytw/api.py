@@ -603,6 +603,8 @@ def create_app(cfg: Config, db_path: Path | None = None, static_dir: Path | None
     static_dir = static_dir or cfg.root / "frontend" / "dist"
 
     app.state.jobs = sources.add_routes(app, cfg, path_for, release)
+    from .steam_signin import add_routes as steam_signin_routes
+    steam_signin_routes(app, lambda steam_id: secrets.store().set("STEAM_PROFILE", steam_id))
 
     from .accounts.api import router as account_router
     # made on the first account request, not at startup: no accounts database or key until someone uses it

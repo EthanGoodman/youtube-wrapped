@@ -112,11 +112,10 @@ export const GUIDES: Record<string, Guide> = {
     notes: ["Unofficial sign-in: there's no download with play history, so this reads it with your own sign-in. Remove it anytime. Treat the cookie like a password."],
   },
   steam: {
-    link: { href: "https://steamcommunity.com/dev/apikey", label: "Get a Steam Web API key" },
     steps: [
-      "Get a free Web API key (any domain name works, e.g. localhost) and paste it below.",
-      "Paste your profile link below (steamcommunity.com/id/… or /profiles/…).",
+      "Press Sign in through Steam and sign in on Steam's own page.",
       "In Steam: Profile → Edit Profile → Privacy, set Game details to Public.",
+      "Press Fetch history.",
     ],
     notes: ["With Game details private, Steam returns no games at all."],
   },
