@@ -272,9 +272,9 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
 
   return (
     <>
-      <TopStrip />
       {/* ---------------- the bookcase ---------------- */}
       <div style={{ background: NIGHT, color: CREAM }}>
+        <TopStrip dark />
         <div className="mx-auto max-w-[1344px] px-4 pb-10 sm:px-6 lg:px-12">
           <Identity p={p} binding={binding} total={total} edit={edit} />
 
@@ -352,9 +352,9 @@ function Shelf({ p, edit }: { p: Profile; edit?: Edit }) {
   );
 }
 
-function TopStrip() {
+function TopStrip({ dark = false }: { dark?: boolean }) {
   return (
-    <div className="sticky top-0 z-40" style={{ background: NIGHT }}>
+    <div style={{ background: dark ? "transparent" : NIGHT }}>
       <div className="mx-auto flex max-w-[1344px] items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-12">
         <HubLink to="/" className="shelf-focus font-shelf-display text-[26px] uppercase leading-none tracking-[0.06em] no-underline" style={{ color: CREAM }}>My Media Shelf</HubLink>
         <HubLink to="/" className="shelf-focus text-[15px] font-medium underline underline-offset-4" style={{ color: CREAM }}>Back to the shelf</HubLink>
@@ -635,36 +635,72 @@ function AppsRecord({ apps, edit, vis, setVis }: { apps: ProfileApp[]; edit?: Ed
   );
 }
 
+/* The road through the four collection sizes: along the top, round a bend, back along the bottom. */
+const ROAD = { x0: 44, x1: 312, top: 62, r: 62, x2: 52 };
+const ROAD_TOP = ROAD.x1 - ROAD.x0;
+const ROAD_BEND = Math.PI * ROAD.r;
+const ROAD_LEN = ROAD_TOP + ROAD_BEND + (ROAD.x1 - ROAD.x2);
+const ROAD_D = `M ${ROAD.x0} ${ROAD.top} H ${ROAD.x1} A ${ROAD.r} ${ROAD.r} 0 0 1 ${ROAD.x1} ${ROAD.top + 2 * ROAD.r} H ${ROAD.x2}`;
+/** Where each size sits along the road (distance from the start). */
+const STOP_AT = [0, ROAD_TOP * 0.62, ROAD_TOP + ROAD_BEND / 2, ROAD_LEN];
+function roadPoint(d: number): { x: number; y: number } {
+  if (d <= ROAD_TOP) return { x: ROAD.x0 + d, y: ROAD.top };
+  if (d <= ROAD_TOP + ROAD_BEND) {
+    const t = (d - ROAD_TOP) / ROAD.r;                       // angle round the bend, from the top
+    return { x: ROAD.x1 + ROAD.r * Math.sin(t), y: ROAD.top + ROAD.r - ROAD.r * Math.cos(t) };
+  }
+  return { x: ROAD.x1 - (d - ROAD_TOP - ROAD_BEND), y: ROAD.top + 2 * ROAD.r };
+}
+
+/** Collection size as a road trip: Shelf, Bookcase, Library, Archive are stops along a winding road, the
+ *  stretch you've covered is inked in, and a marker shows how far you are toward the next stop. */
 function BindingCard({ binding, total }: { binding: ReturnType<typeof bindingOf>; total: number }) {
   const next = binding.next;
-  const pct = next ? Math.min(100, ((total - binding.from) / (next.from - binding.from)) * 100) : 100;
+  const i = BINDINGS.findIndex((b) => b.name === binding.name);
+  const frac = next ? Math.min(1, Math.max(0, (total - binding.from) / (next.from - binding.from))) : 0;
+  const at = next ? STOP_AT[i] + frac * (STOP_AT[i + 1] - STOP_AT[i]) : ROAD_LEN;
+  const you = roadPoint(at);
+  // labels: above the top stretch, inside the bend, below the bottom stretch
+  const label = (j: number) => {
+    const pt = roadPoint(STOP_AT[j]);
+    if (j === 2) return { x: pt.x - 26, y: pt.y - 4, anchor: "end" as const };
+    return pt.y === ROAD.top ? { x: pt.x, y: pt.y - 30, anchor: "middle" as const } : { x: pt.x, y: pt.y + 40, anchor: "middle" as const };
+  };
   return (
     <>
       <p className="m-0 font-shelf-display text-[44px] uppercase leading-none">{binding.name}</p>
       <p className="m-0 mt-1 text-[15px]" style={{ color: SOFT }}>{num(Math.round(total))} hours across every app</p>
-      {/* the four sizes as checkpoints: each named with the hours it takes; reached ones filled in */}
-      <ol className="m-0 mt-5 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4">
-        {BINDINGS.map((b) => {
+      <svg viewBox="0 0 400 252" className="mt-3 block h-auto w-full" role="img"
+           aria-label={`${binding.name}: ${BINDINGS.map((b) => `${b.name} at ${b.from ? `${num(b.from)} hours` : "the start"}`).join(", ")}`}>
+        {/* the road, the stretch you've covered, and the dashes still ahead */}
+        <path d={ROAD_D} fill="none" stroke="#E6DAC3" strokeWidth={18} strokeLinecap="round" />
+        <path d={ROAD_D} fill="none" stroke={INK} strokeWidth={2} strokeDasharray="6 7" />
+        <path d={ROAD_D} fill="none" stroke={INK} strokeWidth={8} strokeLinecap="round" pathLength={ROAD_LEN}
+              strokeDasharray={`${at} ${ROAD_LEN}`} />
+        {BINDINGS.map((b, j) => {
+          const pt = roadPoint(STOP_AT[j]);
           const reached = total >= b.from;
-          const here = b.name === binding.name;
+          const l = label(j);
           return (
-            <li key={b.name} className="relative border-2 px-2.5 pb-2 pt-2.5"
-                style={{ borderColor: INK, background: reached ? b.plank : "transparent", color: reached && b.name !== "Shelf" && b.name !== "Archive" ? CREAM : INK,
-                         outline: here ? `3px solid ${INK}` : undefined, outlineOffset: 2 }}>
-              <span className="block font-shelf-mono text-[10px] uppercase leading-none">{reached ? "✓ Reached" : "Not yet"}</span>
-              <span className="mt-1.5 block font-shelf-display text-[22px] uppercase leading-none">{b.name}</span>
-              <span className="mt-1 block font-shelf-mono text-[11px] uppercase leading-none">{b.from ? `${num(b.from)}+ hrs` : "Start"}</span>
-              {here && <span className="absolute -top-2.5 right-1.5 px-1.5 font-shelf-mono text-[10px] uppercase leading-[18px]" style={{ background: INK, color: CREAM }}>You're here</span>}
-            </li>
+            <g key={b.name}>
+              <circle cx={pt.x} cy={pt.y} r={15} fill={reached ? b.plank : PAPER} stroke={INK} strokeWidth={3} />
+              {reached && <path d={`M ${pt.x - 6} ${pt.y} l 4 4.5 l 8 -9`} fill="none" stroke={b.name === "Shelf" || b.name === "Archive" ? INK : CREAM} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />}
+              <text x={l.x} y={l.y} textAnchor={l.anchor} className="font-shelf-display" fontSize={22} fill={reached ? INK : SOFT}>{b.name.toUpperCase()}</text>
+              <text x={l.x} y={l.y + 14} textAnchor={l.anchor} className="font-shelf-mono" fontSize={10.5} fill={SOFT}>{b.from ? `${num(b.from)}+ HRS` : "START"}</text>
+            </g>
           );
         })}
-      </ol>
-      {next ? (
-        <>
-          <div className="mt-4 h-3 border-2" style={{ borderColor: INK }}><div className="h-full" style={{ width: `${pct}%`, background: INK }} /></div>
-          <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase">{num(Math.ceil(next.from - total))} hrs to {next.name}</p>
-        </>
-      ) : <p className="m-0 mt-4 font-shelf-mono text-[12px] uppercase">The biggest collection there is.</p>}
+        {/* you are here: a pin standing on the road */}
+        <g transform={`translate(${you.x} ${you.y})`}>
+          <path d={`M 0 ${next ? -6 : -15} L -6 -18 L 6 -18 Z`} fill={INK} />
+          <rect x={-19} y={-36} width={38} height={19} fill={INK} />
+          <text x={0} y={-22.5} textAnchor="middle" className="font-shelf-mono" fontSize={11} fill={CREAM}>YOU</text>
+          {next && <circle r={5} fill={CREAM} stroke={INK} strokeWidth={2.5} />}
+        </g>
+      </svg>
+      <p className="m-0 mt-1 font-shelf-mono text-[12px] uppercase">
+        {next ? `${num(Math.ceil(next.from - total))} hrs to ${next.name}` : "The biggest collection there is."}
+      </p>
     </>
   );
 }
