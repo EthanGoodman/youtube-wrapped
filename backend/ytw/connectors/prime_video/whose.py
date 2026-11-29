@@ -99,9 +99,10 @@ def summarize(export: Path, member: str, counted: frozenset[str], split, clean) 
         text = src.read_text(member)
     dev = defaultdict(lambda: {"secs": 0.0, "plays": 0, "years": set(), "titles": defaultdict(float), "os": ""})
     titles: dict[str, dict] = {}
-    for r in csv.DictReader(io.StringIO(text)):
-        if r.get("Material Type Description") not in counted:
-            continue
+    rows = [r for r in csv.DictReader(io.StringIO(text)) if r.get("Material Type Description") in counted]
+    from .ingest import shows_in
+    shows = shows_in(r.get("Title") or "" for r in rows)
+    for r in rows:
         try:
             secs = float(r.get("Seconds Viewed") or 0)
             start = datetime.fromisoformat((r.get("Playback Start Datetime (UTC)") or "").replace("Z", "+00:00"))
@@ -110,7 +111,7 @@ def summarize(export: Path, member: str, counted: frozenset[str], split, clean) 
         if secs <= 0 or start.year < 2000:
             continue
         label = device_label(r)
-        kind, show, _season, _episode = split(r.get("Title") or "")
+        kind, show, _season, _episode = split(r.get("Title") or "", shows)
         name = show if kind == "episode" else clean(r.get("Title") or "")
         key = title_key(kind, show, name)
         d = dev[label]

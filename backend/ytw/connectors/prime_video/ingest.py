@@ -44,7 +44,10 @@ SLACK_S = 600                    # a profile's watch time can be logged a little
 EARLIEST = 946684800             # 2000-01-01: Amazon fills unknown dates with 1970
 OWN = "your profile"
 ACCOUNT = "the account"
-_EXPORT_SEASON = re.compile(r"^(?P<left>.+?)\s*[-–:,]?\s*\bseason\s*(?P<n>\d+)\b.*$", re.I)
+_EXPORT_SEASON = re.compile(r"^(?P<left>.+?)\s*[-–:,]?\s*\b(?:season\s*|series\s*|s)(?P<n>\d+)\b.*$", re.I)
+_EPISODE_WORD = re.compile(r"^episode\b|\bspecial episode\b", re.I)
+_EXPORT_COMPLETE = re.compile(r"^(?P<left>.+?)\s*[-–:,]?\s*\bthe complete (?P<ord>" + "|".join(
+    ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")) + r") season\b.*$", re.I)
 _JOIN = re.compile(r"(?<=\S)-(?=\S)")         # the hyphen Amazon puts between the episode and the show (no spaces)
 
 _NORM = re.compile(r"[^a-z0-9]+")
@@ -104,22 +107,50 @@ def split_episode(title: str) -> tuple[str, int | None]:
     return (m.group(2) or "").strip() or f"Episode {m.group(1)}", int(m.group(1))
 
 
-def split_export_title(title: str) -> tuple[str, str | None, str | None, str | None]:
-    """An export title on its own -> (kind, show, season, episode).
-    'Pilot-The Boys - Season 1' -> ('episode', 'The Boys', 'Season 1', 'Pilot'); 'Dune' -> ('movie', None, None, None)."""
+def _after_join(t: str) -> tuple[str, str] | None:
+    """'Seascape-Kitchen Nightmares' -> ('Seascape', 'Kitchen Nightmares'): split at the last joining hyphen."""
+    joins = list(_JOIN.finditer(t))
+    if not joins:
+        return None
+    j = joins[-1]
+    left, right = t[:j.start()].strip(), t[j.end():].strip()
+    return (left, right) if left and right else None
+
+
+def shows_in(titles) -> frozenset[str]:
+    """Show names that follow the joining hyphen in two or more different titles ('Seascape-Kitchen Nightmares',
+    'Handlebar-Kitchen Nightmares'): those are episodes even when Amazon names no season. A one-off hyphen
+    ('Spider-Man') isn't enough, and very short names ('Man') never count."""
+    lefts: dict[str, set[str]] = {}
+    for t in titles:
+        parts = _after_join(t.strip())
+        if parts and len(parts[1]) >= 4:
+            lefts.setdefault(parts[1].lower(), set()).add(parts[0].lower())
+    return frozenset(show for show, eps in lefts.items() if len(eps) >= 2)
+
+
+def split_export_title(title: str, shows: frozenset[str] = frozenset()) -> tuple[str, str | None, str | None, str | None]:
+    """An export title -> (kind, show, season, episode). `shows` (from shows_in) names shows Amazon writes without
+    a season. 'Pilot-The Boys - Season 1' -> ('episode', 'The Boys', 'Season 1', 'Pilot');
+    'Seascape-Kitchen Nightmares' -> ('episode', 'Kitchen Nightmares', None, 'Seascape') when it's in `shows`;
+    'Dune' -> ('movie', None, None, None)."""
     t = title.strip()
     m = _EXPORT_SEASON.match(t)
-    if not m:
-        return "movie", None, None, None
-    left = m.group("left").strip(" -–:,")
-    joins = list(_JOIN.finditer(left))
-    if not joins:                                   # "Show - Season 2" with no episode named
-        return "episode", clean_title(left), f"Season {int(m.group('n'))}", None
-    j = joins[-1]
-    episode, show = left[:j.start()].strip(), left[j.end():].strip()
-    if not show:
-        return "episode", clean_title(left), f"Season {int(m.group('n'))}", None
-    return "episode", clean_title(show), f"Season {int(m.group('n'))}", episode or None
+    season = f"Season {int(m.group('n'))}" if m else None
+    if not m and (c := _EXPORT_COMPLETE.match(t)):
+        m, season = c, f"Season {_ORDINALS.index(c.group('ord').lower()) + 1}"
+    if m:
+        left = m.group("left").strip(" -–:,")
+        parts = _after_join(left)
+        if not parts:                               # "Show - Season 2" with no episode named
+            return "episode", clean_title(left), season, None
+        return "episode", clean_title(parts[1]), season, parts[0] or None
+    parts = _after_join(t)
+    if parts and (parts[1].lower() in shows or _EPISODE_WORD.search(parts[0])):   # 'Episode 1-Line of Duty'
+        if _EPISODE_WORD.search(parts[1]):          # 'X SPECIAL EPISODE-INVINCIBLE - X SPECIAL EPISODE'
+            parts = (parts[0], re.split(r"\s+[-–]\s+", parts[1])[0].strip())
+        return "episode", clean_title(parts[1]), None, parts[0]
+    return "movie", None, None, None
 
 
 def item_key(x: dict) -> str:
@@ -275,8 +306,9 @@ def ingest(conn: sqlite3.Connection, folder: Path, tz: ZoneInfo) -> dict:
         choices = whose.read_choices(folder)          # the devices and titles the person said were theirs
         devices = set(choices["devices"]) if choices else None
         skip = set(choices["skip"]) if choices else set()
+        shows = shows_in(p[2] for p in plays)
         for p in plays:
-            kind, show, season, episode = split_export_title(p[2])
+            kind, show, season, episode = split_export_title(p[2], shows)
             name = show if kind == "episode" else clean_title(p[2])
             if (devices is not None and p[4] not in devices) or whose.title_key(kind, show, name) in skip:
                 others += 1

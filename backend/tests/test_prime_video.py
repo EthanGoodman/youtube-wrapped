@@ -131,6 +131,27 @@ def test_export_titles_read_on_their_own(title, want):
     assert pv.split_export_title(title) == want
 
 
+SHOWS = pv.shows_in(["Seascape-Kitchen Nightmares", "Handlebar-Kitchen Nightmares", "Spider-Man", "Ant-Man",
+                     "Ms. Marvel-Man", "Spider-Man: Homecoming"])
+
+
+@pytest.mark.parametrize("title, want", [
+    ("Seascape-Kitchen Nightmares", ("episode", "Kitchen Nightmares", None, "Seascape")),
+    ("Spider-Man", ("movie", None, None, None)),                        # "Man" is too short to be a show
+    ("Spider-Man: Homecoming", ("movie", None, None, None)),
+    ("Lake Life-Bosch: Legacy - S2", ("episode", "Bosch: Legacy", "Season 2", "Lake Life")),
+    ("The Giant-House of David, S1", ("episode", "House of David", "Season 1", "The Giant")),
+    ("Pilot-The Middle: The Complete First Season", ("episode", "The Middle", "Season 1", "Pilot")),
+    ("Episode 2-Dead Lucky - Series 1", ("episode", "Dead Lucky", "Season 1", "Episode 2")),
+    ("Episode One-A Very British Scandal", ("episode", "A Very British Scandal", None, "Episode One")),
+    ("ATOM EVE SPECIAL EPISODE-INVINCIBLE - ATOM EVE SPECIAL EPISODE",
+     ("episode", "INVINCIBLE", None, "ATOM EVE SPECIAL EPISODE")),
+    ("In-Lawfully Yours", ("movie", None, None, None)),
+])
+def test_export_titles_with_no_season_named(title, want):
+    assert pv.split_export_title(title, SHOWS) == want
+
+
 def test_checklist_page_is_inert():
     html = page(OTHER + [movie("</script><script>alert(1)</script>", "2024-03-01T20:00:00")], "Family")
     assert "</script><script>alert(1)" not in html
