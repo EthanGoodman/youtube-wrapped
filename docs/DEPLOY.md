@@ -1,0 +1,98 @@
+# Setting up Cloudflare
+
+My Media Shelf will run entirely on Cloudflare: one **Worker** serves the site and the `/api` routes,
+**D1** holds accounts, profiles, friends, the title catalog, imports and summaries, and **R2** holds each
+person's minimized history files (`history/<user_id>/<app>.json.gz`) and profile pictures.
+
+The Worker lives in [`worker/`](../worker); the record shapes it accepts live in [`shared/`](../shared).
+Today it only answers `/api/health`. The real API arrives as the Python backend is ported to it.
+
+Run every command below from the `worker` folder:
+
+```
+cd worker
+npm ci
+```
+
+## Part A: set up the account (do this now)
+
+1. **Create the account** at <https://dash.cloudflare.com/sign-up>. The free plan is enough to start.
+
+2. **Turn on R2.** In the dashboard, open **R2 Object Storage** and follow the steps to enable it.
+   Cloudflare asks for a payment method even on the free tier (10 GB stored and generous reads/writes
+   free each month).
+
+3. **Sign Wrangler in:**
+
+   ```
+   npx wrangler login
+   ```
+
+   A browser window opens; click **Allow**. Check it worked with `npx wrangler whoami`.
+
+4. **Create the database.** Pick the location nearest most of your users (`enam` = eastern North America):
+
+   ```
+   npx wrangler d1 create my-media-shelf --location enam
+   ```
+
+   It prints a `database_id`. Open [`worker/wrangler.toml`](../worker/wrangler.toml) and replace the
+   placeholder `00000000-0000-0000-0000-000000000000` with it. (If Wrangler offers to add the binding
+   to your config for you, say no: it's already there.)
+
+5. **Create the tables** in the real database:
+
+   ```
+   npx wrangler d1 migrations apply DB --remote
+   ```
+
+   It lists `0001_accounts.sql`, `0002_profiles_social.sql`, `0003_catalog_imports_summaries.sql`; type `y`.
+
+6. **Create the bucket:**
+
+   ```
+   npx wrangler r2 bucket create my-media-shelf
+   ```
+
+   Leave it private: don't turn on public access or an `r2.dev` URL. Only the Worker reads it.
+
+7. **Commit the `database_id` change** in `wrangler.toml` (it's an id, not a secret).
+
+That's everything the account needs for now.
+
+## Part B: the first deploy (wait until the API is ported)
+
+Deploying puts the site on a public `https://my-media-shelf.<your-subdomain>.workers.dev` address.
+Until the API is ported, its pages will load but show errors, so there's no need to deploy yet.
+When it's time:
+
+```
+cd ../frontend && npm ci && npm run build && cd ../worker
+npx wrangler deploy
+```
+
+Check it: `https://my-media-shelf.<your-subdomain>.workers.dev/api/health` should say `{"ok":true}`.
+To take it down again: `npx wrangler delete`.
+
+### Later, as features move over
+
+- **Site keys** (TMDB, YouTube, Steam, Last.fm) go in as Worker secrets, typed into the prompt, never into
+  a file or chat:
+
+  ```
+  npx wrangler secret put TMDB_TOKEN
+  ```
+
+- **Your own domain:** dashboard → **Workers & Pages** → `my-media-shelf` → **Settings** → **Domains & Routes**.
+- **Logs:** leave Workers Logs off unless you're debugging; the Worker never logs tokens, emails, IPs or
+  request bodies, and logs shouldn't either.
+- **GitHub:** add the new `worker` CI check to the required checks for `main` (Settings → Branches).
+
+## Working locally (no account needed)
+
+```
+npm run dev     # applies the migrations to a local D1, then serves the site and API at http://localhost:8787
+npm test        # runs the Worker tests inside the Workers runtime with a throwaway D1 and R2
+```
+
+Local data lives in `worker/.wrangler/` (gitignored). Delete that folder to start fresh.
