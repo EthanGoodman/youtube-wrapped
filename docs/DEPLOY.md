@@ -83,6 +83,9 @@ To take it down again: `npx wrangler delete`.
   npx wrangler secret put TMDB_TOKEN
   ```
 
+- **New migration files** (`worker/migrations/0004_...` and later) must reach the real database before the
+  Worker that needs them is deployed. The GitHub Actions deploy will do this; until it exists, nothing
+  uses the real database, so there's nothing to run by hand.
 - **Your own domain:** dashboard → **Workers & Pages** → `my-media-shelf` → **Settings** → **Domains & Routes**.
 - **Logs:** leave Workers Logs off unless you're debugging; the Worker never logs tokens, emails, IPs or
   request bodies, and logs shouldn't either.

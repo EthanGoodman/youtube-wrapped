@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 const TABLES = [
+  "api_quota",
   "audit", "blocks", "catalog", "email_tokens", "friend_requests", "friends", "identities", "imports",
   "profiles", "recovery_codes", "sessions", "steam_links", "summaries", "users",
 ];

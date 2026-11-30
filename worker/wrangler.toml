@@ -10,6 +10,10 @@ workers_dev = true
 # `npm run dev` overrides this with "development" (and a local stand-in user); never set it here.
 ENVIRONMENT = "production"
 
+# Daily clean-up: YouTube API data older than 30 days (YouTube's terms), audit rows older than 90.
+[triggers]
+crons = ["17 9 * * *"]
+
 [assets]
 directory = "../frontend/dist"
 binding = "ASSETS"

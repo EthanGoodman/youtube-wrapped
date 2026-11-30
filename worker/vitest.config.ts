@@ -9,7 +9,8 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.toml" },
         miniflare: {
-          bindings: { TEST_MIGRATIONS: migrations, ENVIRONMENT: "development", DEV_USER_ID: "dec0de00000000000000000000000001" },
+          bindings: { TEST_MIGRATIONS: migrations, ENVIRONMENT: "development", DEV_USER_ID: "dec0de00000000000000000000000001",
+            YOUTUBE_API_KEY: "fake-key-for-tests" },
         },
       }),
     ],
