@@ -96,3 +96,7 @@ npm test        # runs the Worker tests inside the Workers runtime with a throwa
 ```
 
 Local data lives in `worker/.wrangler/` (gitignored). Delete that folder to start fresh.
+
+Until accounts are ported, `npm run dev` signs every request to `localhost` in as a local stand-in
+user, so the history routes can be tried. The deployed Worker runs with `ENVIRONMENT = "production"`,
+where that stand-in never exists and the history routes answer 401.

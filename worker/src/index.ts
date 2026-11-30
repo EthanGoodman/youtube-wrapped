@@ -1,19 +1,12 @@
 /** My Media Shelf API. Only /api/* reaches this code; everything else is the built site (wrangler.toml [assets]). */
-
-const API_HEADERS = {
-  "content-type": "application/json; charset=utf-8",
-  "cache-control": "no-store",
-  "x-content-type-options": "nosniff",
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: API_HEADERS });
-}
+import { currentUser } from "./auth";
+import { error, json } from "./http";
+import { historyRoute } from "./routes/history";
 
 export default {
   async fetch(request, env): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname === "/api/health") {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/health") {
       try {
         await env.DB.prepare("SELECT 1").first();
         return json({ ok: true });
@@ -21,7 +14,15 @@ export default {
         return json({ ok: false }, 503);
       }
     }
-    if (url.pathname.startsWith("/api/")) return json({ error: "not_found" }, 404);
+
+    const history = /^\/api\/history(?:\/([^/]+))?\/?$/.exec(pathname);
+    if (history) {
+      const userId = await currentUser(request, env);
+      if (!userId) return error(401, "sign_in_required");
+      return historyRoute(request, env, userId, history[1] ?? "");
+    }
+
+    if (pathname.startsWith("/api/")) return error(404, "not_found");
     return env.ASSETS.fetch(request);
   },
 } satisfies ExportedHandler<Env>;

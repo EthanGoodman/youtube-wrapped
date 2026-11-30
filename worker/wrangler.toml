@@ -6,6 +6,10 @@ compatibility_date = "2026-11-01"
 # Nothing is logged by default: never log tokens, emails, IPs or request bodies.
 workers_dev = true
 
+[vars]
+# `npm run dev` overrides this with "development" (and a local stand-in user); never set it here.
+ENVIRONMENT = "production"
+
 [assets]
 directory = "../frontend/dist"
 binding = "ASSETS"
