@@ -2,6 +2,10 @@
 .env
 data/
 
+# local design research notes
+reports/
+research_notes/
+
 # python
 __pycache__/
 *.pyc
