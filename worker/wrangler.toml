@@ -16,10 +16,10 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "my-media-shelf"
-database_id = "00000000-0000-0000-0000-000000000000"  # placeholder until `wrangler d1 create` (docs/DEPLOY.md)
+database_id = "a86832d9-316f-447d-bb93-085070707289"
 migrations_dir = "migrations"
 
 # history/<user_id>/<app>.json.gz (the allowlisted records only) and profile pictures.
 [[r2_buckets]]
 binding = "FILES"
-bucket_name = "my-media-shelf-files"
+bucket_name = "my-media-shelf"

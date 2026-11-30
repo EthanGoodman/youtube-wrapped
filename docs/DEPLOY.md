@@ -51,7 +51,7 @@ npm ci
 6. **Create the bucket:**
 
    ```
-   npx wrangler r2 bucket create my-media-shelf-files
+   npx wrangler r2 bucket create my-media-shelf
    ```
 
    Leave it private: don't turn on public access or an `r2.dev` URL. Only the Worker reads it.
