@@ -17,6 +17,8 @@ function file(app: string, plays = 3) {
     games: [],
     snapshots: [],
     achievements: [],
+    events: [],
+    labels: {},
     prime_choice: null,
   };
 }

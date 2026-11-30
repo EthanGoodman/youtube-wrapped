@@ -19,7 +19,11 @@ export const GameApp = z.enum(GAME_APPS);
 export type App = z.infer<typeof App>;
 
 /** Only what a stat uses. Add a flag here when a stat needs it, never "just in case". */
-export const PLAY_FLAGS = ["skipped", "shuffle", "short", "background", "live", "finished"] as const;
+export const PLAY_FLAGS = [
+  "skipped", "shuffle", "short", "background", "live", "finished",
+  "music",        // YouTube: played through YouTube Music
+  "unavailable",  // YouTube: the export had no channel for it (removed or private when exported)
+] as const;
 export const PlayFlag = z.enum(PLAY_FLAGS);
 
 /** A public catalog id: TMDB id, YouTube video id, Spotify track URI, Crunchyroll episode id… */
@@ -28,7 +32,12 @@ const CatalogId = z.string().min(1).max(200);
 const Day = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
 /** UTC seconds. */
 const Epoch = z.number().int().nonnegative();
+/** UTC seconds with the export's own precision (Takeout has milliseconds; watch-time gaps depend on them). */
+const PreciseEpoch = z.number().nonnegative().finite();
+const TzOffset = z.number().int().min(-840).max(840);
 const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+/** Public text about a title (a video's name, a channel's name, an ad's landing page), never typed by the person. */
+const PublicText = z.string().min(1).max(500);
 
 /**
  * One watch or listen. `day` is always known; the start time and length only when the export says
@@ -39,8 +48,8 @@ export const Play = z
     app: App,
     item_id: CatalogId,
     day: Day,
-    started_at: Epoch.nullable(),
-    tz_offset_min: z.number().int().min(-840).max(840).nullable(),
+    started_at: PreciseEpoch.nullable(),
+    tz_offset_min: TzOffset.nullable(),
     duration_s: z.number().int().min(0).max(86_400).nullable(),
     flags: z.array(PlayFlag).max(PLAY_FLAGS.length),
   })
@@ -97,6 +106,38 @@ export const PrimeChoice = z
   })
   .strict();
 
+/**
+ * Things in a history that aren't plays, kept so pages that count them (Ads, Records) stay the same:
+ * YouTube ads you were shown, homepage ad views, ad clicks, surveys, community posts.
+ * `brand` is the advertiser (channel or website); `title` is only kept for ad clicks (the ad's landing page).
+ */
+export const EVENT_KINDS = ["ad", "ad_impression", "ad_click", "survey", "post", "other"] as const;
+export const Event = z
+  .object({
+    app: App,
+    kind: z.enum(EVENT_KINDS),
+    item_id: CatalogId.nullable(),
+    day: Day,
+    started_at: PreciseEpoch,
+    tz_offset_min: TzOffset,
+    brand: PublicText.nullable(),
+    title: PublicText.nullable(),
+  })
+  .strict()
+  .refine((e) => e.title === null || e.kind === "ad_click", { message: "only ad clicks keep a title" });
+
+/**
+ * What the export itself said an item was called, for items the public catalog can't name (YouTube
+ * videos deleted or made private since). Keyed by item_id.
+ */
+export const Label = z
+  .object({
+    title: PublicText.nullable(),
+    creator_id: CatalogId.nullable(),
+    creator: PublicText.nullable(),
+  })
+  .strict();
+
 const MAX_ROWS = 2_000_000;
 
 /** Everything stored for one person and one app: `history/<user_id>/<app>.json.gz` in R2. */
@@ -108,11 +149,13 @@ export const HistoryFile = z
     games: z.array(Game).max(100_000),
     snapshots: z.array(GameSnapshot).max(MAX_ROWS),
     achievements: z.array(Achievement).max(MAX_ROWS),
+    events: z.array(Event).max(MAX_ROWS),
+    labels: z.record(CatalogId, Label).refine((l) => Object.keys(l).length <= 500_000, "too many labels"),
     prime_choice: PrimeChoice.nullable(),
   })
   .strict()
   .superRefine((file, ctx) => {
-    const lists = [file.plays, file.games, file.snapshots, file.achievements] as { app: string }[][];
+    const lists = [file.plays, file.games, file.snapshots, file.achievements, file.events] as { app: string }[][];
     if (lists.some((list) => list.some((r) => r.app !== file.app))) {
       ctx.addIssue({ code: "custom", message: "every record must belong to the file's app" });
     }
@@ -127,7 +170,9 @@ export type GameSnapshot = z.infer<typeof GameSnapshot>;
 export type Achievement = z.infer<typeof Achievement>;
 export type ImportRecord = z.infer<typeof ImportRecord>;
 export type PrimeChoice = z.infer<typeof PrimeChoice>;
+export type Event = z.infer<typeof Event>;
+export type Label = z.infer<typeof Label>;
 export type HistoryFile = z.infer<typeof HistoryFile>;
 
 /** Every schema above, for tests that walk them. */
-export const ALL_SCHEMAS = { Play, Game, GameSnapshot, Achievement, ImportRecord, PrimeChoice, HistoryFile } as const;
+export const ALL_SCHEMAS = { Play, Game, GameSnapshot, Achievement, ImportRecord, PrimeChoice, Event, Label, HistoryFile } as const;
