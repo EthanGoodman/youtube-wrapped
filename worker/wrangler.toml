@@ -1,0 +1,25 @@
+# My Media Shelf on Cloudflare: one Worker serves the built site (frontend/dist) and the /api routes.
+# docs/DEPLOY.md walks through creating the real database and bucket and filling in the id below.
+name = "my-media-shelf"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+# Nothing is logged by default: never log tokens, emails, IPs or request bodies.
+workers_dev = true
+
+[assets]
+directory = "../frontend/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# Accounts, profiles, friends, the shared title catalog, imports and summaries.
+[[d1_databases]]
+binding = "DB"
+database_name = "my-media-shelf"
+database_id = "00000000-0000-0000-0000-000000000000"  # placeholder until `wrangler d1 create` (docs/DEPLOY.md)
+migrations_dir = "migrations"
+
+# history/<user_id>/<app>.json.gz (the allowlisted records only) and profile pictures.
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "my-media-shelf-files"
