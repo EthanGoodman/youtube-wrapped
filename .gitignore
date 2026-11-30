@@ -14,5 +14,8 @@ __pycache__/
 
 # node
 node_modules/
+# wrangler's local D1/R2 and build output
+.wrangler/
+.dev.vars
 frontend/dist/
 *.tsbuildinfo
