@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BROWSER_APPS, DROPPED_CAPABILITIES } from "../../../shared/src/browser-apps";
 import PLATFORMS from "../../../shared/src/generated/platforms.json";
 import { type PlatformInfo, registerPlatforms } from "../platform";
-import { type ApiError, getJson } from "./http";
+import { ApiError, getJson } from "./http";
 
 export interface PlatformSummary extends PlatformInfo {
   has_data: boolean;
@@ -31,8 +31,15 @@ export interface StoredApp {
   rows: number;
 }
 
-/** The apps this person has history stored for (Worker). */
-export const storedApps = () => getJson<StoredApp[]>("/api/apps");
+/** The apps this person has history stored for (Worker). Nothing, for someone not signed in. */
+export async function storedApps(): Promise<StoredApp[]> {
+  try {
+    return await getJson<StoredApp[]>("/api/apps");
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return [];
+    throw e;
+  }
+}
 
 async function workerPlatforms(): Promise<PlatformSummary[]> {
   const { ask } = await import("../engine/client");
@@ -47,8 +54,9 @@ async function workerPlatforms(): Promise<PlatformSummary[]> {
 }
 
 async function workerHubYears(): Promise<HubYear[]> {
-  const { ask } = await import("../engine/client");
   const apps = (await storedApps()).map((a) => a.app);
+  if (!apps.length) return [];
+  const { ask } = await import("../engine/client");
   return ask<HubYear[]>({ kind: "hub_years", apps });
 }
 
