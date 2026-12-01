@@ -8,6 +8,7 @@ import { ApiError, cancelSourceJob, DataSource, deleteSource, Job, PlatformSumma
   usePlatforms, useSources } from "../api";
 import { compact, date, num } from "../format";
 import { HubLink } from "../platform";
+import { useMe } from "../account/AccountPages";
 import { MainNav } from "../social/parts";
 import { useHiddenApps } from "../components/shelf/hidden";
 import { WhoseLine } from "../sources/Whose";
@@ -203,6 +204,9 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
   const keysSet = s.secrets.every((x) => x.set);
   const refresh = () => qc.invalidateQueries({ queryKey: ["sources"] });
   const guide = guideFor(s.id, s.export_steps);
+  const me = useMe();
+  // the hosted site keeps history per account; the local Python app has no sign-in for this
+  const mustSignIn = __ON_WORKER__ && me.data !== undefined && !me.data.user;
 
   async function act(fn: () => Promise<unknown>) {
     setError(null);
@@ -234,7 +238,9 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
 
         <div className="flex flex-col gap-5 p-5 sm:p-7" style={{ background: PAPER }}>
           {s.sync && s.status.has_data && <SyncLine s={s} busy={running} developer={developer} onChange={refresh} onRun={() => run("sync")} />}
-          {s.can.upload && <DropZone disabled={running || progress !== null} progress={progress} onFile={upload} file={guide.file} />}
+          {s.can.upload && (mustSignIn
+            ? <SignInFirst name={s.name} />
+            : <DropZone disabled={running || progress !== null} progress={progress} onFile={upload} file={guide.file} />)}
           {s.id === "prime_video" && <WhoseLine hasData={s.status.has_data} />}
           {s.id === "steam" && <SteamSignIn signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh} />}
           {s.secrets.filter((sec) => PERSONAL_SIGN_INS.has(sec.name))
@@ -346,6 +352,20 @@ function HowTo({ guide }: { guide: Guide }) {
         </a>
       )}
     </section>
+  );
+}
+
+/** On the hosted site your history is saved to your account, so adding it starts with signing in. */
+function SignInFirst({ name }: { name: string }) {
+  return (
+    <div className="flex min-h-[160px] flex-col items-center justify-center border-2 border-dashed p-6 text-center" style={{ borderColor: INK }}>
+      <span className="font-shelf-display text-[40px] uppercase leading-[0.9]">Log in first</span>
+      <span className="mt-3 max-w-sm text-[15px]">Your {name} history is saved to your account, so log in (or make one) to add it.</span>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <HubLink to="/login" className="shelf-focus inline-flex h-11 items-center px-5 text-[15px] font-bold no-underline" style={{ background: INK, color: PAPER }}>Log in</HubLink>
+        <HubLink to="/signup" className="shelf-focus inline-flex h-11 items-center border-2 px-5 text-[15px] font-bold no-underline" style={{ borderColor: INK, color: INK }}>Make an account</HubLink>
+      </div>
+    </div>
   );
 }
 
