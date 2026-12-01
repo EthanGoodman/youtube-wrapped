@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { ApiError, cancelSourceJob, DataSource, deleteSource, Job, PlatformSummary, runSourceStep, sendJson, setSyncPaused, uploadSource,
+import { answerImport, ApiError, cancelSourceJob, DataSource, deleteSource, Job, PlatformSummary, runSourceStep, sendJson, setSyncPaused, uploadSource,
   usePlatforms, useSources } from "../api";
 import { compact, date, num } from "../format";
 import { HubLink } from "../platform";
@@ -217,10 +217,10 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
     }
     refresh();
   }
-  const upload = (file: File) => act(async () => {
+  const upload = (files: File[]) => act(async () => {
     setProgress(0);
     try {
-      await uploadSource(s.id, file, setProgress);
+      await uploadSource(s.id, files, setProgress);
     } finally {
       setProgress(null);
     }
@@ -240,7 +240,7 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
           {s.sync && s.status.has_data && <SyncLine s={s} busy={running} developer={developer} onChange={refresh} onRun={() => run("sync")} />}
           {s.can.upload && (mustSignIn
             ? <SignInFirst name={s.name} />
-            : <DropZone disabled={running || progress !== null} progress={progress} onFile={upload} file={guide.file} />)}
+            : <DropZone disabled={running || progress !== null} progress={progress} onFiles={upload} file={guide.file} multiple={guide.multiple} />)}
           {s.id === "prime_video" && <WhoseLine hasData={s.status.has_data} />}
           {s.id === "steam" && <SteamSignIn signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh} />}
           {s.secrets.filter((sec) => PERSONAL_SIGN_INS.has(sec.name))
@@ -278,7 +278,7 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
             />
           )}
           {error && <p role="alert" className="m-0 border-2 p-3 text-[15px]" style={{ borderColor: RED, color: RED }}>{error}</p>}
-          {s.job && <JobPanel job={s.job} onCancel={() => act(() => cancelSourceJob(s.id))} />}
+          {s.job && <JobPanel job={s.job} onCancel={() => act(() => cancelSourceJob(s.id))} onAnswer={(v) => act(() => answerImport(v))} />}
         </div>
       </div>
     </article>
@@ -369,7 +369,7 @@ function SignInFirst({ name }: { name: string }) {
   );
 }
 
-function DropZone({ disabled, progress, onFile, file }: { disabled: boolean; progress: number | null; onFile: (f: File) => void; file?: string }) {
+function DropZone({ disabled, progress, onFiles, file, multiple = false }: { disabled: boolean; progress: number | null; onFiles: (f: File[]) => void; file?: string; multiple?: boolean }) {
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -379,8 +379,8 @@ function DropZone({ disabled, progress, onFile, file }: { disabled: boolean; pro
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
-        const f = e.dataTransfer.files[0];
-        if (f && !disabled) onFile(f);
+        const files = [...e.dataTransfer.files].slice(0, multiple ? undefined : 1);
+        if (files.length && !disabled) onFiles(files);
       }}
       className={`flex min-h-[160px] flex-col items-center justify-center border-2 border-dashed p-6 text-center transition-colors ${disabled ? "opacity-60" : ""}`}
       style={{ borderColor: INK, background: over ? MUSTARD : "transparent" }}>
@@ -397,13 +397,13 @@ function DropZone({ disabled, progress, onFile, file }: { disabled: boolean; pro
           <span className="font-shelf-display text-[44px] uppercase leading-[0.9]">{over ? "Let go" : "Drop it here"}</span>
           <button type="button" onClick={() => input.current?.click()} disabled={disabled}
                   className="shelf-focus mt-3 text-[15px] font-semibold underline underline-offset-4">
-            or choose a file
+            {multiple ? "or choose files" : "or choose a file"}
           </button>
           <span className="mt-3 font-shelf-mono text-[12px] uppercase" style={{ color: "#5C5348" }}>
             {file ? `Drop ${file}, as downloaded` : "The .zip, .json or .csv exactly as downloaded"}
           </span>
-          <input ref={input} type="file" accept=".zip,.json,.csv,.js" className="hidden"
-                 onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
+          <input ref={input} type="file" accept=".zip,.json,.csv,.js" multiple={multiple} className="hidden"
+                 onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) onFiles(files); }} />
         </>
       )}
     </div>
@@ -506,7 +506,7 @@ function SecretRow({ sec, keychain, onChange }: { sec: DataSource["secrets"][num
   );
 }
 
-function JobPanel({ job, onCancel }: { job: Job; onCancel: () => void }) {
+function JobPanel({ job, onCancel, onAnswer }: { job: Job; onCancel: () => void; onAnswer: (value: string) => void }) {
   const [open, setOpen] = useState(job.state === "failed");
   const box = useRef<HTMLPreElement>(null);
   useEffect(() => {
@@ -535,6 +535,14 @@ function JobPanel({ job, onCancel }: { job: Job; onCancel: () => void }) {
           )}
         </span>
       </div>
+      {job.question && job.state === "running" && (
+        <fieldset className="m-0 mt-3 border-2 p-4" style={{ borderColor: INK, background: MUSTARD }}>
+          <legend className="px-1 text-[15px] font-semibold">{job.question.prompt}</legend>
+          <div className="flex flex-wrap gap-2">
+            {job.question.options.map((o) => <Btn key={o} type="button" onClick={() => onAnswer(o)}>{o}</Btn>)}
+          </div>
+        </fieldset>
+      )}
       {job.error && <p className="m-0 mt-1 whitespace-pre-line text-[14px]" style={{ color: RED }}>{job.error}</p>}
       {!open && last && job.state === "running" && <p className="m-0 mt-1 truncate font-shelf-mono text-[12px]" style={{ color: "#5C5348" }}>{last}</p>}
       {open && job.lines.length > 0 && (

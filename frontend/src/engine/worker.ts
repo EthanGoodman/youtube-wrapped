@@ -1,33 +1,30 @@
 /// <reference lib="webworker" />
 /**
- * The stats engine, in a Web Worker so the page never freezes. For each app computed in the browser it
- * downloads the person's history file, looks titles up in the shared catalog, builds the stats database in
- * memory (sql.js) and answers stats requests with the same JSON as the stats API. Imports (a Takeout .zip)
- * are read here too, so the raw export never leaves the browser: only the minimized history file is uploaded.
+ * The stats engine, in a Web Worker so the page never freezes. For each app computed in the browser
+ * (engine/apps) it downloads the person's history file, has the app look titles up in the shared catalog and
+ * build the stats database in memory (sql.js), and answers stats requests with the same JSON as the stats API.
+ * Imports are read here too, so the raw export never leaves the browser: only the minimized history file is
+ * uploaded.
  */
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import { BROWSER_APPS, DROPPED_CAPABILITIES } from "../../../shared/src/browser-apps";
 import PLATFORMS from "../../../shared/src/generated/platforms.json";
-import PERSONALITIES from "../../../shared/src/generated/personalities-youtube.json";
 import { HistoryFile } from "../../../shared/src/records";
 import { StatsApi } from "../../../shared/src/stats/api";
 import { Db } from "../../../shared/src/stats/db";
 import { todayIn } from "../../../shared/src/stats/py";
-import { buildYouTube } from "../../../shared/src/youtube/build";
-import { dueForRefresh, emptyCatalog, type Ids, KEEP_MS, merge, missing, prune, view } from "../../../shared/src/youtube/catalog-cache";
-import { catalogIds, historyFile, lookupAll, parseJson, readWatchHistory, storedFile } from "../../../shared/src/youtube/importer";
-import { parseTakeout } from "../../../shared/src/youtube/takeout";
-import type { BrowserCatalog, WireLookup } from "../../../shared/src/youtube/wire";
 import { ZipRejected } from "../../../shared/src/zip";
-import { ApiError, getJson, readError, sendBody, sendJson, setCsrfToken } from "../data/http";
-import { cacheClear, cacheDelete, catalogGet, catalogPut, statsGet, statsPut } from "./cache";
-import type { EngineReply, EngineRequest, Envelope, Headline, HubYear, ImportJob } from "./protocol";
+import { ApiError, getJson, readError, sendBody, setCsrfToken } from "../data/http";
+import { ENGINE_APPS } from "./apps";
+import type { EngineApp } from "./apps/types";
+import { cacheClear, cacheDelete, statsGet, statsPut } from "./cache";
+import type { EngineReply, EngineRequest, Envelope, Headline, HubYear, ImportJob, Question } from "./protocol";
+import { pipe, sha256 } from "./util";
 
 declare const self: DedicatedWorkerGlobalScope;
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-const num = (n: number) => n.toLocaleString("en-US");
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
 const sql = () => (sqlPromise ??= initSqlJs({ locateFile: () => wasmUrl }));
@@ -36,6 +33,8 @@ const loaded = new Map<string, Promise<Db | null>>();
 const api = new StatsApi();
 let job: ImportJob | null = null;
 let cancelRequested = false;
+/** The running import's open question, answered (or cancelled) from the page. */
+let pendingAnswer: { resolve: (value: string) => void; reject: (e: unknown) => void } | null = null;
 
 class Cancelled extends Error {}
 
@@ -45,19 +44,11 @@ function descriptor(app: string) {
   return { ...p, capabilities: p.capabilities.filter((c) => !DROPPED_CAPABILITIES.includes(c)) };
 }
 
-function requireBrowserApp(app: string): void {
-  if (!BROWSER_APPS.includes(app)) throw new ApiError(404, `${descriptor(app).name} isn't supported yet.`, "not_supported");
+function engineApp(app: string): EngineApp {
+  const e = BROWSER_APPS.includes(app) ? ENGINE_APPS[app] : undefined;
+  if (!e) throw new ApiError(404, `${descriptor(app).name} isn't supported yet.`, "not_supported");
+  return e;
 }
-
-async function sha256(data: BufferSource): Promise<string> {
-  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function pipe(data: BlobPart, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
-  return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(stream)).arrayBuffer());
-}
-
-const postCatalog = (body: Ids) => sendJson<WireLookup>("POST", "/api/catalog/youtube", body);
 
 /** Whose stats these are: cached databases are kept per person, so a shared browser never mixes them up. */
 let me: Promise<string> | null = null;
@@ -70,57 +61,6 @@ const userId = () => (me ??= getJson<{ user: { id: string } | null }>("/api/acco
 }));
 const cacheKey = async (app: string) => `${await userId()}:${app}`;
 
-/**
- * The catalog facts for these ids: from this browser's catalog store, asking the server only for what it
- * doesn't have yet (or has expired). Also says when the oldest fact was fetched.
- */
-async function catalogFor(key: string, ids: Ids, onStep: (line: string) => void): Promise<{ catalog: BrowserCatalog; oldest: number }> {
-  let store = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());
-  const need = missing(store, ids);
-  const count = need.videos.length + need.channels.length;
-  if (count || !Object.keys(store.categories).length) {
-    const already = ids.videos.length + ids.channels.length - count;
-    if (count) onStep(`Looking up ${num(need.videos.length)} videos and ${num(need.channels.length)} channels`
-      + (already ? ` (${num(already)} already looked up)` : ""));
-    // each answer is kept as it arrives (saved every few thousand), so a lookup that stops part-way
-    // carries on from there next time instead of starting over
-    let unsaved = 0;
-    try {
-      await lookupAll(need, postCatalog, {
-        onProgress: (done, total) => {
-          if (done === total || done % 5000 < 500) onStep(`Looked up ${num(done)} of ${num(total)}`);
-        },
-        onAnswer: async (answer) => {
-          store = merge(store, answer, Date.now());
-          if ((unsaved += Object.keys(answer.videos).length + Object.keys(answer.channels).length) >= 5000) {
-            unsaved = 0;
-            await catalogPut(key, store);
-          }
-        },
-      });
-    } finally {
-      await catalogPut(key, store);
-    }
-  } else {
-    await catalogPut(key, store);   // pruned
-  }
-  return view(store, ids);
-}
-
-/**
- * Catalog facts get old: refresh the ones nearing 30 days in the background, a capped number per visit, so
- * they're replaced before they expire and a rebuild rarely has to wait for the server.
- */
-async function refreshCatalog(app: string): Promise<void> {
-  const key = await cacheKey(app);
-  const store = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());
-  const due = dueForRefresh(store, { videos: Object.keys(store.videos), channels: Object.keys(store.channels) }, Date.now());
-  if (!due.videos.length && !due.channels.length) return;
-  const answer = await lookupAll(due, postCatalog, { parallel: 2 });   // gently: it's background work
-  const latest = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());   // an import may have added to it meanwhile
-  await catalogPut(key, merge(latest, answer, Date.now()));
-}
-
 /** Build the stats database from a stored history file, or reopen it from this browser's cache. */
 async function build(app: string, gz: Uint8Array, onStep: (line: string) => void = () => {}): Promise<Db> {
   const SQL = await sql();
@@ -130,18 +70,15 @@ async function build(app: string, gz: Uint8Array, onStep: (line: string) => void
   if (cached && cached.sha === sha && Date.now() < cached.validUntil) return new Db(new SQL.Database(cached.bytes));
 
   const history = HistoryFile.parse(JSON.parse(new TextDecoder().decode(await pipe(gz as BlobPart, new DecompressionStream("gzip")))));
-  const { catalog, oldest } = await catalogFor(key, catalogIds(history), onStep);
-  onStep("Working out your stats");
-  const db = buildYouTube(SQL, history, catalog, { timeZone });
-  const pending = catalog.pending.videos.length + catalog.pending.channels.length;
-  if (pending) onStep(`${num(pending)} titles couldn't be looked up today; they'll fill in on a later visit`);
-  else await statsPut(key, { sha, validUntil: oldest + KEEP_MS, bytes: db.raw.export() });   // partial lookups aren't kept
+  if (history.app !== app) throw new ApiError(500, "The stored history belongs to another app.", "wrong_app");
+  const { db, validUntil } = await engineApp(app).build(SQL, history, { key, timeZone, onStep });
+  if (validUntil !== null) await statsPut(key, { sha, validUntil, bytes: db.raw.export() });
   return db;
 }
 
 /** The app's database, or null when nothing is stored for it. */
 function load(app: string): Promise<Db | null> {
-  requireBrowserApp(app);
+  const engine = engineApp(app);
   let p = loaded.get(app);
   if (!p) {
     p = (async () => {
@@ -152,7 +89,8 @@ function load(app: string): Promise<Db | null> {
       }
       if (!res.ok) throw await readError(res);
       const db = await build(app, new Uint8Array(await res.arrayBuffer()));
-      refreshCatalog(app).catch(() => undefined);   // best effort: a failed refresh just runs again next visit
+      // best effort: a failed refresh just runs again next visit
+      if (engine.refresh) engine.refresh(await cacheKey(app)).catch(() => undefined);
       return db;
     })();
     p.catch(() => loaded.delete(app));
@@ -164,7 +102,7 @@ function load(app: string): Promise<Db | null> {
 async function stats(app: string, path: string, query: string): Promise<unknown> {
   const db = await load(app);
   if (!db) throw new ApiError(503, `No ${descriptor(app).name} data yet. Add it on the Add an app page.`, "no_data");
-  const res = api.handle({ db, timeZone, today: todayIn(timeZone), platform: descriptor(app), personalities: PERSONALITIES },
+  const res = api.handle({ db, timeZone, today: todayIn(timeZone), platform: descriptor(app), personalities: engineApp(app).personalities },
     `/api/${path}${query ? `?${query}` : ""}`);
   if (res.status !== 200) throw new ApiError(res.status, (res.body as { detail: string }).detail);
   return res.body;
@@ -199,27 +137,33 @@ function step(line: string): void {
   if (cancelRequested) throw new Cancelled();
 }
 
-/** Takeout → minimized history file → stored for the person → stats rebuilt. Runs in the background. */
-async function runImport(app: string, file: File): Promise<void> {
+/** The person's choice for this import, asked through the job (the page shows the question). */
+function ask(question: Question): Promise<string> {
+  if (cancelRequested) return Promise.reject(new Cancelled());
+  job = { ...job!, question };
+  return new Promise<string>((resolve, reject) => {
+    pendingAnswer = { resolve, reject };
+  }).finally(() => {
+    pendingAnswer = null;
+    if (job) job = { ...job, question: null };
+  });
+}
+
+/** Export → minimized history file → stored for the person → stats rebuilt. Runs in the background. */
+async function runImport(app: string, files: File[]): Promise<void> {
   try {
-    step("Reading watch-history.json");
-    const raw = await readWatchHistory(file);
-    const parsed = parseTakeout(parseJson(raw), timeZone);
-    if (!parsed.plays.length) throw new ZipRejected("No watched videos in this file. Is YouTube history turned on for your account?");
-    step(`Found ${num(parsed.plays.length)} videos watched and ${num(parsed.counts.ad)} ads (searches are never kept)`);
-    const h = historyFile(parsed);
-    const { catalog } = await catalogFor(await cacheKey(app), catalogIds(h), step);
+    const key = await cacheKey(app);
+    const { history, sourceSha } = await engineApp(app).read(files, { key, timeZone, step, ask });
     step("Saving to your account");
-    const gz = await pipe(new TextEncoder().encode(JSON.stringify(storedFile(h, catalog))), new CompressionStream("gzip"));
-    await sendBody("PUT", `/api/history/${app}`, gz as BodyInit, "application/gzip", { "X-File-SHA256": await sha256(raw as BufferSource) });
-    step("Working out your stats");
+    const gz = await pipe(new TextEncoder().encode(JSON.stringify(history)), new CompressionStream("gzip"));
+    await sendBody("PUT", `/api/history/${app}`, gz as BodyInit, "application/gzip", { "X-File-SHA256": sourceSha });
     const rebuilt = build(app, gz, step);
     loaded.set(app, rebuilt);
     await rebuilt;
     job = { ...job!, state: "done", ended: Date.now() / 1000 };
   } catch (e) {
     const cancelled = e instanceof Cancelled;
-    job = { ...job!, state: cancelled ? "cancelled" : "failed", ended: Date.now() / 1000,
+    job = { ...job!, state: cancelled ? "cancelled" : "failed", ended: Date.now() / 1000, question: null,
       error: cancelled ? null
         : e instanceof ZipRejected || e instanceof ApiError ? e.message
         : e instanceof TypeError ? "Couldn't reach the server. Check your connection, then add the file again: it carries on where it stopped."
@@ -228,16 +172,24 @@ async function runImport(app: string, file: File): Promise<void> {
   }
 }
 
-function startImport(app: string, file: File): ImportJob {
-  requireBrowserApp(app);
+function startImport(app: string, files: File[]): ImportJob {
+  engineApp(app);
   if (job?.state === "running") throw new ApiError(409, "An import is already running.", "busy");
   cancelRequested = false;
-  job = { id: String(Date.now()), app, state: "running", lines: [], error: null, started: Date.now() / 1000, ended: null, cancelling: false };
-  void runImport(app, file);
+  job = { id: String(Date.now()), app, state: "running", lines: [], error: null, started: Date.now() / 1000, ended: null,
+    cancelling: false, question: null };
+  void runImport(app, files);
+  return job;
+}
+
+function answer(value: string): ImportJob | null {
+  if (!pendingAnswer) throw new ApiError(409, "Nothing is waiting for an answer.", "no_question");
+  pendingAnswer.resolve(value);
   return job;
 }
 
 async function forget(app: string | null): Promise<void> {
+  if (app === null || job?.app === app) pendingAnswer?.reject(new Cancelled());
   if (app === null) {
     loaded.clear();
     job = null;
@@ -255,11 +207,13 @@ async function handle(req: EngineRequest): Promise<unknown> {
     case "stats": return stats(req.app, req.path, req.query);
     case "headline": return headline(req.app);
     case "hub_years": return hubYears(req.apps);
-    case "import": return startImport(req.app, req.file);
+    case "import": return startImport(req.app, req.files);
+    case "answer": return answer(req.value);
     case "job": return job;
     case "cancel":
       cancelRequested = true;
       if (job) job = { ...job, cancelling: true };
+      pendingAnswer?.reject(new Cancelled());
       return job;
     case "forget": return forget(req.app);
   }

@@ -1,5 +1,12 @@
 /** Messages between the page (engine/client.ts) and the stats engine Web Worker (engine/worker.ts). */
 
+/** Something an import needs the person to choose before it carries on. */
+export interface Question {
+  kind: "profile";
+  prompt: string;
+  options: string[];
+}
+
 export interface ImportJob {
   id: string;
   app: string;
@@ -9,6 +16,8 @@ export interface ImportJob {
   started: number;
   ended: number | null;
   cancelling: boolean;
+  /** Waiting for the person to choose (answered with an "answer" request). */
+  question: Question | null;
 }
 
 export interface Headline {
@@ -31,7 +40,10 @@ export type EngineRequest =
   | { kind: "stats"; app: string; path: string; query: string }
   | { kind: "headline"; app: string }
   | { kind: "hub_years"; apps: string[] }
-  | { kind: "import"; app: string; file: File }
+  /** Read these export files here and store the history; several files where the app takes them (Netflix). */
+  | { kind: "import"; app: string; files: File[] }
+  /** The person's choice for the running import's question. */
+  | { kind: "answer"; value: string }
   | { kind: "job" }
   | { kind: "cancel" }
   /** Drop what's loaded and cached: one app (its history was deleted), or everything (signed out). */

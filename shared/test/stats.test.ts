@@ -138,6 +138,14 @@ describe("the stats API", () => {
     expect(api.handle({ ...ctx, platform: { ...platform, capabilities: [] } }, "/api/ads?range=2018")).toMatchObject({ status: 404 });
   });
 
+  it("keeps each app's answers apart", () => {
+    const t = parseTakeout(FIXTURE, NY);
+    const other = buildYouTube(SQL, history(t.plays.slice(0, 2), [], t.labels), { videos: {}, channels: {}, categories: {} }, { builtAt: "1" });
+    const a = api.handle(ctx, "/api/overview").body as { videos: number };
+    const b = api.handle({ ...ctx, db: other }, "/api/overview").body as { videos: number };
+    expect(a.videos).not.toBe(b.videos);
+  });
+
   it("caches answers until the database is rebuilt", () => {
     const a = api.handle(ctx, "/api/overview?range=2018");
     expect(api.handle(ctx, "/api/overview?range=2018").body).toBe(a.body);

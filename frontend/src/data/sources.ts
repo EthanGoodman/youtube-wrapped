@@ -7,7 +7,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BROWSER_APPS } from "../../../shared/src/browser-apps";
 import PLATFORMS from "../../../shared/src/generated/platforms.json";
-import type { Headline, ImportJob } from "../engine/protocol";
+import type { Headline, ImportJob, Question } from "../engine/protocol";
 import { storedApps } from "./apps";
 import { type ApiError, getJson, sendJson, uploadFile } from "./http";
 
@@ -21,6 +21,8 @@ export interface Job {
   started: number;
   ended: number | null;
   cancelling: boolean;
+  /** The import is waiting for the person to choose (the hosted site's imports only). */
+  question?: Question | null;
 }
 
 export interface DataSource {
@@ -50,7 +52,7 @@ export interface Sources {
 const engine = () => import("../engine/client");
 
 const asJob = (j: ImportJob): Job => ({ id: j.id, platform: j.app, step: "ingest", state: j.state, lines: j.lines, error: j.error,
-  started: j.started, ended: j.ended, cancelling: j.cancelling });
+  started: j.started, ended: j.ended, cancelling: j.cancelling, question: j.question });
 
 const stamp = (epoch: number | undefined) => (epoch === undefined ? null : new Date(epoch * 1000).toISOString());
 
@@ -85,15 +87,26 @@ export function useSources() {
   });
 }
 
-/** Add an export file. On the Worker it's read here and only the minimized history is uploaded. */
-export async function uploadSource(id: string, file: File, onProgress: (fraction: number) => void): Promise<void> {
+/**
+ * Add export files (several where the app takes them, e.g. a Netflix CSV per account). On the Worker they're
+ * read here and only the minimized history is uploaded.
+ */
+export async function uploadSource(id: string, files: File[], onProgress: (fraction: number) => void): Promise<void> {
   if (__ON_WORKER__) {
     const { ask } = await engine();
-    await ask({ kind: "import", app: id, file });
+    await ask({ kind: "import", app: id, files });
     onProgress(1);
     return;
   }
-  await uploadFile(`/api/sources/${id}/upload`, file, onProgress);
+  for (const [i, file] of files.entries()) {
+    await uploadFile(`/api/sources/${id}/upload`, file, (f) => onProgress((i + f) / files.length));
+  }
+}
+
+/** Answer the running import's question (e.g. which profile is yours). */
+export async function answerImport(value: string): Promise<void> {
+  const { ask } = await engine();
+  await ask({ kind: "answer", value });
 }
 
 /** Delete everything stored for an app. */
