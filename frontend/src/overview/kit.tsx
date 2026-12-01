@@ -98,7 +98,7 @@ export function useCreator(): { one: string; many: string; Many: string } {
 /** Each platform's own color, used sparingly (the hero's warm backdrop). */
 const ACCENTS: Record<string, string> = { youtube: "#B83A24", netflix: "#B8322A", crunchyroll: "#D9601C", spotify: "#2E7D4F", steam: "#2F4A7A", epic: "#4A4560", playstation: "#2A4FA0", allgames: "#5A4A3A", instagram: "#A8366B", prime_video: "#1F7A8C" };
 export function useAccent(): string {
-  return ACCENTS[useMeta().data?.platform.id ?? ""] ?? OV.accent;
+  return ACCENTS[usePlatform()?.id ?? ""] ?? OV.accent;
 }
 
 // ------------------------------------------------------------------ frame
@@ -111,7 +111,8 @@ export function TopBar() {
   // the Wrapped button follows the year you're looking at (this year otherwise)
   const wrappedYear = periodYear(filters.range, meta?.today) ?? meta?.today.slice(0, 4);
   const wq = q ? `${q}&` : "?";
-  const caps = meta?.platform.capabilities;
+  const platform = usePlatform();
+  const caps = platform?.capabilities;
   const family = useFamily();
   const nav = NAV[family];
   const cr = useCreator();
@@ -123,7 +124,7 @@ export function TopBar() {
     <header className="relative z-40 lg:sticky lg:top-0" style={{ background: OV.ink, color: OV.paper }}>
       <div className="mx-auto flex min-h-16 max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-8 lg:h-16 lg:flex-nowrap lg:py-0">
         <HubLink to="/" className="inline-flex min-h-11 items-center font-shelf-mono text-[13px] hover:underline">‹ Shelf</HubLink>
-        <span className="font-ov-display text-[26px] font-extrabold tracking-[-0.02em]">{meta?.platform.name ?? "YouTube"}</span>
+        <span className="font-ov-display text-[26px] font-extrabold tracking-[-0.02em]">{platform?.name}</span>
         <ScrollRow bg={OV.ink} outer="order-last -mx-1 w-full lg:order-none lg:mx-0 lg:w-auto lg:flex-1" className="px-1 lg:overflow-visible lg:px-0">
         <nav aria-label="Sections" className="flex w-max items-center gap-1 lg:w-auto">
           {tabs.map(([to, label, end]) => {
@@ -171,7 +172,7 @@ export function TopBar() {
 /** Games: jump between one platform and every platform together (All games), when there's more than one. */
 function AllPlatformsLink() {
   const list = usePlatforms().data ?? [];
-  const id = useMeta().data?.platform.id;
+  const id = usePlatform()?.id;
   const combined = list.find((p) => p.id === "allgames" && p.has_data);
   const sources = list.filter((p) => p.family === "games" && p.shelf !== false && p.has_data);
   if (!combined || sources.length < 2) return null;

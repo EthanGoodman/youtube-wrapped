@@ -11,6 +11,7 @@ import { apps } from "./routes/apps";
 import { catalog } from "./routes/catalog";
 import { choices } from "./routes/choices";
 import { history } from "./routes/history";
+import { music } from "./routes/music";
 import { tmdb } from "./routes/tmdb";
 import type { AppEnv } from "./types";
 
@@ -36,6 +37,7 @@ app.route("/account", account);
 app.route("/apps", apps);
 app.route("/history", history);
 app.route("/catalog/tmdb", tmdb);
+app.route("/catalog/music", music);
 app.route("/catalog", catalog);
 app.route("/choices", choices);
 

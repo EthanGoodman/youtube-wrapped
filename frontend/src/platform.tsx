@@ -3,6 +3,8 @@ import { forwardRef } from "react";
 import {
   Link as RouterLink, LinkProps, NavLink as RouterNavLink, NavLinkProps, To, useParams,
 } from "react-router-dom";
+import { DROPPED_CAPABILITIES } from "../../shared/src/browser-apps";
+import PLATFORMS from "../../shared/src/generated/platforms.json";
 import { useMeta } from "./api";
 import { themeOf } from "./themes";
 
@@ -35,9 +37,18 @@ export function usePlatformId(): string | null {
   return platform && PLATFORM_IDS.includes(platform) ? platform : null;
 }
 
-/** Full platform info (wording, capabilities) for the current page. */
+/** Each platform's own description (the same as its connector's), for before its stats have answered. */
+const DESCRIPTORS = new Map((PLATFORMS as PlatformInfo[]).map((p) => [p.id, __ON_WORKER__
+  ? { ...p, capabilities: p.capabilities.filter((c) => !DROPPED_CAPABILITIES.includes(c)) } : p]));
+
+/**
+ * Full platform info (wording, capabilities) for the current page: from its stats once they've answered (which
+ * adds what the data turned out to have, like real times of day), its own description until then, so a page
+ * never shows another app's name or sections while the stats are still being worked out.
+ */
 export function usePlatform(): PlatformInfo | undefined {
-  return useMeta().data?.platform;
+  const id = usePlatformId();
+  return useMeta().data?.platform ?? (id ? DESCRIPTORS.get(id) : undefined);
 }
 
 /** How creators are pictured: round avatars (YouTube channels) or 2:3 posters (shows). */

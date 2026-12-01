@@ -1,0 +1,112 @@
+{
+ "personality": [
+  {
+   "id": "night_owl",
+   "name": "The Night Owl",
+   "emoji": "🦉",
+   "color": "#2F4A7A",
+   "metric": "night_share",
+   "threshold": 0.15,
+   "tagline": "The best songs come out after midnight.",
+   "reason": "{pct} of your streams started between midnight and 5am."
+  },
+  {
+   "id": "early_bird",
+   "name": "The Early Bird",
+   "emoji": "🌅",
+   "color": "#E2A93B",
+   "metric": "early_share",
+   "threshold": 0.1,
+   "tagline": "A soundtrack before the coffee kicks in.",
+   "reason": "{pct} of your streams started between 5 and 9 in the morning."
+  },
+  {
+   "id": "weekend",
+   "name": "The Weekend Spinner",
+   "emoji": "🎉",
+   "color": "#B83A24",
+   "metric": "weekend_share",
+   "threshold": 0.38,
+   "tagline": "Saturdays are for the aux cord.",
+   "reason": "{pct} of your streams were on weekends."
+  },
+  {
+   "id": "superfan",
+   "name": "The Superfan",
+   "emoji": "💿",
+   "color": "#6E4C7E",
+   "metric": "top_artist_share",
+   "threshold": 0.15,
+   "tagline": "One artist. Every mood.",
+   "reason": "{pct} of everything you played was your #1 artist."
+  },
+  {
+   "id": "loyalist",
+   "name": "The Loyalist",
+   "emoji": "🎧",
+   "color": "#2E6B63",
+   "metric": "top5_share",
+   "threshold": 0.33,
+   "tagline": "You know what you like.",
+   "reason": "Your top 5 artists made up {pct} of your year."
+  },
+  {
+   "id": "explorer",
+   "name": "The Explorer",
+   "emoji": "🧭",
+   "color": "#4C7DA8",
+   "metric": "explorer_ratio",
+   "threshold": 0.09,
+   "tagline": "Always one more artist to find.",
+   "reason": "About one new name every {inverse} streams."
+  },
+  {
+   "id": "on_repeat",
+   "name": "On Repeat",
+   "emoji": "🔁",
+   "color": "#C98A5B",
+   "metric": "repeat_share",
+   "threshold": 0.12,
+   "tagline": "Again. Again. One more time.",
+   "reason": "{pct} of your streams were a song you played 3+ times that day."
+  },
+  {
+   "id": "trailblazer",
+   "name": "The Trailblazer",
+   "emoji": "✨",
+   "color": "#8A8B3C",
+   "metric": "new_artist_share",
+   "threshold": 0.4,
+   "tagline": "New year, new sound.",
+   "reason": "{pct} of your streams were artists you'd never played before this year."
+  },
+  {
+   "id": "marathon",
+   "name": "The Marathon Listener",
+   "emoji": "🏃",
+   "color": "#A34E6E",
+   "metric": "avg_session_min",
+   "threshold": 80,
+   "tagline": "Press play and keep going.",
+   "reason": "Your listening sessions lasted {value} minutes on average."
+  },
+  {
+   "id": "soundtrack",
+   "name": "Life on Soundtrack",
+   "emoji": "🎼",
+   "color": "#1A1714",
+   "metric": "minutes_per_day",
+   "threshold": 160,
+   "tagline": "There's always something playing.",
+   "reason": "{value} minutes of music on an average day you listened."
+  }
+ ],
+ "fallback": {
+  "id": "all_rounder",
+  "name": "The All-Rounder",
+  "emoji": "🎵",
+  "color": "#2E6B63",
+  "tagline": "A little of everything, all year long.",
+  "reason": "No single habit ran your year: a mix of artists, times and moods."
+ }
+}

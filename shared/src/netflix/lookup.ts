@@ -3,7 +3,7 @@
  * Worker accepts. Each answer may hand some names back as `pending` (that request's TMDB budget ran out):
  * they're asked again until everything is answered or the server stops making progress.
  */
-import { type RetryOptions, withRetry } from "../retry";
+import { type BatchOptions, type BatchSpec, lookupInBatches } from "../batches";
 import type { ShowView } from "./build";
 import { UNKNOWN_SHOW } from "./parser";
 import { TMDB_BATCH, type TmdbLookup, type TmdbRequest } from "./tmdb";
@@ -36,57 +36,30 @@ export function batches(req: TmdbRequest): TmdbRequest[] {
   return out;
 }
 
-export interface TmdbLookupOptions extends Pick<RetryOptions, "attempts" | "sleep"> {
-  onProgress?: (done: number, total: number) => void;
-  parallel?: number;
-  /** Rounds in a row where a batch came back with nothing answered before it's left pending. */
-  stalls?: number;
-}
+export type TmdbLookupOptions = BatchOptions<TmdbLookup>;
+
+const SPEC: BatchSpec<TmdbRequest, TmdbLookup> = {
+  split: batches,
+  size,
+  empty: emptyLookup,
+  merge(out, r) {
+    Object.assign(out.titles, r.titles);
+    Object.assign(out.resolutions, r.resolutions);
+    Object.assign(out.parents, r.parents);
+    Object.assign(out.episodes, r.episodes);
+  },
+  pendingOf: (r) => r.pending,
+  leave(out, p) {
+    out.pending.shows.push(...p.shows);
+    out.pending.movies.push(...p.movies);
+    out.pending.unknown.push(...p.unknown);
+  },
+};
 
 /**
  * Everything TMDB knows about these names, merged. A request that fails temporarily is tried again; one that
  * still fails throws. Names the server kept handing back unanswered are left in `pending`.
  */
-export async function lookupTmdb(req: TmdbRequest, post: TmdbPost, opts: TmdbLookupOptions = {}): Promise<TmdbLookup> {
-  const { onProgress = () => {}, parallel = 3, stalls = 3, attempts, sleep } = opts;
-  const out = emptyLookup();
-  const queue = batches(req).map((b) => ({ b, stalled: 0 }));
-  const total = size(req);
-  let done = 0;
-  let failed: unknown = null;
-
-  const worker = async () => {
-    while (queue.length && !failed) {
-      const { b, stalled } = queue.shift()!;
-      let r: TmdbLookup;
-      try {
-        r = await withRetry(() => post(b), { attempts, sleep, stop: () => failed !== null });
-      } catch (e) {
-        failed ??= e;
-        return;
-      }
-      Object.assign(out.titles, r.titles);
-      Object.assign(out.resolutions, r.resolutions);
-      Object.assign(out.parents, r.parents);
-      Object.assign(out.episodes, r.episodes);
-      const left = size(r.pending);
-      done += size(b) - left;
-      onProgress(done, total);
-      if (!left) continue;
-      if (left < size(b)) queue.push({ b: r.pending, stalled: 0 });
-      else if (stalled + 1 < stalls) queue.push({ b: r.pending, stalled: stalled + 1 });
-      else {
-        out.pending.shows.push(...r.pending.shows);
-        out.pending.movies.push(...r.pending.movies);
-        out.pending.unknown.push(...r.pending.unknown);
-      }
-    }
-  };
-  // workers stop when the queue is momentarily empty while others still hold a batch that may come back
-  // pending; loop until nothing is left
-  while (queue.length && !failed) {
-    await Promise.all(Array.from({ length: Math.min(parallel, queue.length) }, worker));
-  }
-  if (failed) throw failed;
-  return out;
+export function lookupTmdb(req: TmdbRequest, post: TmdbPost, opts: TmdbLookupOptions = {}): Promise<TmdbLookup> {
+  return lookupInBatches(req, post, SPEC, opts);
 }

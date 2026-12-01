@@ -11,9 +11,10 @@ import * as evolution from "./evolution";
 import * as overview from "./overview";
 import * as patterns from "./patterns";
 import * as records from "./records";
+import * as music from "./music";
 import * as shows from "./shows";
 import * as tops from "./tops";
-import { netflixWrapped, type Personalities, wrapped } from "./wrapped";
+import { musicWrapped, netflixWrapped, type Personalities, wrapped } from "./wrapped";
 import { WATCH_CONFIG } from "../youtube/watchtime";
 
 export interface StatsContext {
@@ -37,7 +38,7 @@ type Handler = (ctx: StatsContext, q: Query, m: RegExpExecArray) => unknown;
 
 const TOP_KINDS: Record<string, (db: Db, r: Range, f: Filters, n: number) => unknown> = {
   channels: tops.topChannels, videos: tops.topVideos, categories: tops.topCategories, genres: tops.topGenres,
-  tags: tops.topTags, artists: tops.topArtists, songs: tops.topSongs, movies: shows.topMovies,
+  tags: tops.topTags, artists: tops.topArtists, songs: tops.topSongs, movies: shows.topMovies, albums: music.topAlbums,
 };
 const SHOW_KINDS: Record<string, (db: Db, r: Range, f: Filters, n: number) => unknown> = {
   progress: (db, r, f, n) => shows.progress(db, r, f, n),
@@ -50,7 +51,8 @@ const SHOW_KINDS: Record<string, (db: Db, r: Range, f: Filters, n: number) => un
   anime_page: (db, r, f) => shows.animePage(db, r, f),
 };
 /** Capabilities the build may record the data turned out to have (backend/ytw/connectors/base.py CAPABILITIES). */
-const EXTRA_CAPABILITIES = new Set(["time_of_day", "estimated_time"]);
+const EXTRA_CAPABILITIES = new Set(["shorts", "music", "ads", "search", "estimated_time", "time_of_day", "background", "categories",
+  "genres", "tags", "series", "anime", "achievements"]);
 const PATTERN_KINDS: Record<string, (db: Db, r: Range, f: Filters) => unknown> = {
   clock: patterns.clock, heatmap: patterns.heatmap, calendar: patterns.calendar, monthly: patterns.monthly,
   weekday_weekend: patterns.weekdayWeekend,
@@ -79,6 +81,10 @@ const has = (ctx: StatsContext, cap: string) => (ctx.platform.capabilities ?? []
 
 function requireCap(ctx: StatsContext, cap: string): void {
   if (!(ctx.platform.capabilities ?? []).includes(cap)) throw new StatsError(404, `${String(ctx.platform.name)} has no ${cap} data`);
+}
+
+function requireFamily(ctx: StatsContext, family: string): void {
+  if (ctx.platform.family !== family) throw new StatsError(404, `${String(ctx.platform.name)} isn't a ${family} platform`);
 }
 
 function yearParam(s: string): number {
@@ -168,6 +174,16 @@ const ROUTES: [RegExp, Handler][] = [
     return orNotFound(details.channel(ctx.db, decodeURIComponent(m[1]!), r, f), "channel");
   }],
   [/^\/api\/video\/([^/]+)$/, (ctx, _q, m) => orNotFound(details.video(ctx.db, decodeURIComponent(m[1]!)), "video")],
+  [/^\/api\/album\/([^/]+)$/, (ctx, q, m) => {
+    requireFamily(ctx, "music");
+    const [r, f] = parse(ctx, q);
+    return orNotFound(music.album(ctx.db, decodeURIComponent(m[1]!), r, f), "album");
+  }],
+  [/^\/api\/music\/records$/, (ctx, q) => {
+    requireFamily(ctx, "music");
+    const [r, f] = parse(ctx, q);
+    return { range: r.toDict(), ...music.records(ctx.db, r, f) };
+  }],
   [/^\/api\/category\/([^/]+)$/, (ctx, q, m) => {
     const [r, f] = parse(ctx, q);
     return orNotFound(details.category(ctx.db, decodeURIComponent(m[1]!), r, f), "category");
@@ -185,6 +201,10 @@ const ROUTES: [RegExp, Handler][] = [
     const y = yearParam(m[1]!);
     const [, f] = parse(ctx, q);
     const mode = q.get("mode") ?? "all";
+    if (ctx.platform.family === "music") {
+      if (!["all", "videos", "shorts"].includes(mode)) throw new StatsError(400, "mode must be one of all, videos, shorts");
+      return { ...musicWrapped(ctx.db, y, f, ctx.personalities ?? {}, ctx.today), platform: String(ctx.platform.id) };
+    }
     if (has(ctx, "series")) {
       if (!["all", "videos", "shorts"].includes(mode)) throw new StatsError(400, "mode must be one of all, videos, shorts");
       return { ...netflixWrapped(ctx.db, y, f, ctx.personalities ?? {}, ctx.today, has(ctx, "time_of_day"), has(ctx, "anime")),
