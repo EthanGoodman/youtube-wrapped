@@ -1,6 +1,6 @@
 /**
  * The daily clean-up (wrangler.toml [triggers]): nothing is kept longer than its stated limit.
- *  - YouTube catalog rows: 30 days (YouTube API terms)
+ *  - catalog rows from YouTube and TMDB: 30 days (YouTube API terms; TMDB facts are refreshed as often)
  *  - audit rows: 90 days
  *  - API quota counters: a week
  *  - sessions past their idle or absolute expiry, and email links a day after they expired or were used
@@ -10,7 +10,7 @@ import { KEEP_SECONDS, quotaDay } from "./youtube/catalog";
 
 export async function dailyCleanup(env: Env, now = Date.now() / 1000) {
   const [catalog, audit, , sessions, links] = await env.DB.batch([
-    env.DB.prepare("DELETE FROM catalog WHERE app = 'youtube' AND updated_at < ?").bind(now - KEEP_SECONDS),
+    env.DB.prepare("DELETE FROM catalog WHERE app IN ('youtube', 'tmdb') AND updated_at < ?").bind(now - KEEP_SECONDS),
     env.DB.prepare("DELETE FROM audit WHERE at < ?").bind(now - 90 * 86400),
     env.DB.prepare("DELETE FROM api_quota WHERE day < ?").bind(quotaDay(now - 7 * 86400)),
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ? OR last_seen < ?").bind(now, now - IDLE_S),

@@ -18,6 +18,8 @@ declare namespace Cloudflare {
     /** Secrets for "Continue with Google" (optional: the button hides without them). */
     GOOGLE_CLIENT_ID?: string;
     GOOGLE_CLIENT_SECRET?: string;
+    /** Secret: TMDB API Read Access Token, for show and movie lookups. */
+    TMDB_TOKEN?: string;
     /** Secret: the YouTube Data API key for title lookups. Never sent to browsers. */
     YOUTUBE_API_KEY?: string;
     /** Optional cap on YouTube API units per day (default 9000 of the 10,000 allowed). */

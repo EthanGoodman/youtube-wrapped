@@ -10,6 +10,7 @@ import { account } from "./routes/account";
 import { apps } from "./routes/apps";
 import { catalog } from "./routes/catalog";
 import { history } from "./routes/history";
+import { tmdb } from "./routes/tmdb";
 import type { AppEnv } from "./types";
 
 export const app = new Hono<AppEnv>().basePath("/api");
@@ -33,6 +34,7 @@ app.get("/build", async (c) => {
 app.route("/account", account);
 app.route("/apps", apps);
 app.route("/history", history);
+app.route("/catalog/tmdb", tmdb);
 app.route("/catalog", catalog);
 
 app.notFound(() => {
