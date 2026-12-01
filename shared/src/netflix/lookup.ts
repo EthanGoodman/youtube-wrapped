@@ -3,20 +3,19 @@
  * Worker accepts. Each answer may hand some names back as `pending` (that request's TMDB budget ran out):
  * they're asked again until everything is answered or the server stops making progress.
  */
-import type { HistoryFile } from "../records";
 import { type RetryOptions, withRetry } from "../retry";
-import { viewsOf } from "./build";
+import type { ShowView } from "./build";
 import { UNKNOWN_SHOW } from "./parser";
 import { TMDB_BATCH, type TmdbLookup, type TmdbRequest } from "./tmdb";
 
 export type TmdbPost = (body: TmdbRequest) => Promise<TmdbLookup>;
 
-/** Every name to look up: one-off titles to settle, shows, and movies (as the Python app's enrich step). */
-export function tmdbRequest(history: HistoryFile): TmdbRequest {
+/** Every name to look up in these viewings: one-off titles to settle, shows, and movies (the Python enrich step). */
+export function tmdbRequest(views: ShowView[]): TmdbRequest {
   const shows = new Set<string>();
   const movies = new Set<string>();
   const unknown = new Set<string>();
-  for (const v of viewsOf(history)) {
+  for (const v of views) {
     if (v.kind === "unknown") unknown.add(v.title);
     else if (v.kind === "movie") movies.add(v.title);
     else if (v.show !== null && v.show !== UNKNOWN_SHOW) shows.add(v.show);

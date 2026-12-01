@@ -9,6 +9,7 @@ import { noStore, sameOrigin } from "./middleware";
 import { account } from "./routes/account";
 import { apps } from "./routes/apps";
 import { catalog } from "./routes/catalog";
+import { choices } from "./routes/choices";
 import { history } from "./routes/history";
 import { tmdb } from "./routes/tmdb";
 import type { AppEnv } from "./types";
@@ -36,6 +37,7 @@ app.route("/apps", apps);
 app.route("/history", history);
 app.route("/catalog/tmdb", tmdb);
 app.route("/catalog", catalog);
+app.route("/choices", choices);
 
 app.notFound(() => {
   throw notFound();

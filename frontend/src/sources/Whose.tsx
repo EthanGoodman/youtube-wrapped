@@ -14,8 +14,10 @@ const LINE = "#D9CFBC";
 
 interface Device { key: string; name: string; code: string; hours: number; plays: number; years: [number, number] | null; top: string[] }
 interface Title { key: string; name: string; kind: "show" | "movie"; by_device: Record<string, number> }
-interface Choices { devices: string[]; skip: string[] }
-type Whose = { mode: "profiles" } | { mode: "account"; devices: Device[]; titles: Title[]; choices: Choices | null };
+export interface Choices { devices: string[]; skip: string[] }
+/** What the checklist shows: the export's devices and titles, and what was chosen before (if anything). */
+export interface WhoseData { devices: Device[]; titles: Title[]; choices: Choices | null }
+type Whose = { mode: "profiles" } | ({ mode: "account" } & WhoseData);
 
 export function useWhose(enabled: boolean) {
   return useQuery<Whose, ApiError>({ queryKey: ["prime-whose"], queryFn: () => getJson("/api/sources/prime_video/whose"), enabled, retry: false });
@@ -24,7 +26,15 @@ export function useWhose(enabled: boolean) {
 /** The line on the Prime Video card: what you picked, and a way back into the pop-up. Opens it by itself the
  *  first time (right after your file is read). */
 export function WhoseLine({ hasData }: { hasData: boolean }) {
+  const qc = useQueryClient();
   const q = useWhose(hasData);
+  // the Python app keeps the export: save the choice there and import again
+  const saveOnServer = async (c: Choices) => {
+    await sendJson("PUT", "/api/sources/prime_video/whose", c);
+    await sendJson("POST", "/api/sources/prime_video/run/ingest");
+    qc.invalidateQueries({ queryKey: ["prime-whose"] });
+    qc.invalidateQueries({ queryKey: ["sources"] });
+  };
   const [open, setOpen] = useState(false);
   const d = q.data;
   useEffect(() => {
@@ -41,7 +51,7 @@ export function WhoseLine({ hasData }: { hasData: boolean }) {
       <button type="button" onClick={() => setOpen(true)} className="shelf-focus ml-auto font-shelf-mono text-[12px] uppercase underline underline-offset-4">
         {c ? "Change" : "Choose what's yours"}
       </button>
-      {open && <WhoseModal data={d} onClose={() => setOpen(false)} />}
+      {open && <WhoseModal data={d} onSave={saveOnServer} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -58,8 +68,8 @@ function Box({ on }: { on: boolean }) {
   );
 }
 
-function WhoseModal({ data, onClose }: { data: Extract<Whose, { mode: "account" }>; onClose: () => void }) {
-  const qc = useQueryClient();
+/** The two-step checklist; `onSave` applies the choice (the import carries on with it). */
+export function WhoseModal({ data, onSave, onClose }: { data: WhoseData; onSave: (c: Choices) => Promise<void>; onClose: () => void }) {
   const [step, setStep] = useState<1 | 2>(1);
   const [devices, setDevices] = useState<Set<string>>(new Set(data.choices?.devices ?? []));
   const [skip, setSkip] = useState<Set<string>>(new Set(data.choices?.skip ?? []));
@@ -89,10 +99,7 @@ function WhoseModal({ data, onClose }: { data: Extract<Whose, { mode: "account" 
     setBusy(true);
     setError(null);
     try {
-      await sendJson("PUT", "/api/sources/prime_video/whose", { devices: [...chosen], skip: titles.filter((t) => skip.has(t.key)).map((t) => t.key) });
-      await sendJson("POST", "/api/sources/prime_video/run/ingest");
-      qc.invalidateQueries({ queryKey: ["prime-whose"] });
-      qc.invalidateQueries({ queryKey: ["sources"] });
+      await onSave({ devices: [...chosen], skip: titles.filter((t) => skip.has(t.key)).map((t) => t.key) });
       onClose();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "That didn't save. Try again.");

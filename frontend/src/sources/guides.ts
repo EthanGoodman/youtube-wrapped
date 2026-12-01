@@ -58,7 +58,7 @@ export const GUIDES: Record<string, Guide> = {
       "Drop the .zip here.",
     ],
     file: "the Amazon .zip",
-    notes: ["Amazon's file covers everyone on the account, so this shows the whole account's viewing."],
+    notes: ["Amazon's file covers everyone on the account; once it's read, you pick which devices and titles are yours."],
   },
   spotify: {
     link: { href: "https://www.spotify.com/account/privacy/", label: "Open Spotify privacy settings" },
