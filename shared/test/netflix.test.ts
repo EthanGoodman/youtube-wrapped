@@ -1,7 +1,11 @@
 /** Same cases as the Python app's backend/tests/test_netflix.py (parser part). */
-import { describe, expect, it } from "vitest";
+import initSqlJs from "sql.js";
+import { beforeAll, describe, expect, it } from "vitest";
 import { parseCsv } from "../src/csv";
+import { buildNetflix, pyQuote } from "../src/netflix/build";
 import { historyFile } from "../src/netflix/importer";
+import { queryKey } from "../src/netflix/tmdb";
+import { StatsApi } from "../src/stats/api";
 import { dateOrder, detectFormat, NetflixFileError, parseDate, parseFiles, parseHms, profilesIn, splitTitles } from "../src/netflix/parser";
 import { HistoryFile } from "../src/records";
 
@@ -130,5 +134,78 @@ describe("the stored history file", () => {
     const ids = new Set(h.plays.map((p) => p.item_id));
     expect(ids.size).toBe(13);
     expect(h.plays).toHaveLength(13);
+  });
+});
+
+const NO_TMDB = { titles: {}, resolutions: {}, parents: {}, episodes: {} };
+let SQL: Awaited<ReturnType<typeof initSqlJs>>;
+beforeAll(async () => {
+  SQL = await initSqlJs();
+});
+const build = async (texts: string[], tmdb = NO_TMDB, profile: string | null = null, fallback = {}) =>
+  buildNetflix(SQL, await historyFile(parseFiles(texts, NY, profile).views), tmdb, { timeZone: NY, ...fallback });
+
+describe("building the stats (same as the Python app's build)", () => {
+  it("quick download: shows, movies, estimated lengths, one session per day", async () => {
+    const db = await build([QUICK], NO_TMDB, null, { fallbackEpisodeMin: 40, fallbackMovieMin: 100 });
+    expect(db.value("SELECT COUNT(*) FROM watches")).toBe(13);
+    const shows = new Map(db.tuples("SELECT c.title, COUNT(*) FROM watches w JOIN creators c ON c.creator_id = w.channel_id GROUP BY 1").map(([t, n]) => [t, n] as const));
+    expect([shows.get("Stranger Things"), shows.get("Cyberpunk: Edgerunners"), shows.get("Peaky Blinders")]).toEqual([3, 2, 2]);
+    expect(db.value("SELECT COUNT(*) FROM watches WHERE channel_id IS NULL")).toBe(2);
+    expect(Object.fromEntries(db.tuples("SELECT kind, MIN(est_s) FROM watches GROUP BY kind"))).toEqual({ episode: 2400, movie: 6000 });
+    expect(db.value("SELECT COUNT(DISTINCT session_id) FROM watches")).toBe(db.value("SELECT COUNT(DISTINCT local_date) FROM watches"));
+    expect(db.getMeta("extra_capabilities")).toBe("estimated_time");
+  });
+
+  it("full export: exact lengths, real sessions, local hours", async () => {
+    const db = await build([FULL], NO_TMDB, "Ethan");
+    const rows = db.tuples("SELECT est_s, est_method, session_id, local_hour FROM watches ORDER BY start_epoch");
+    expect(rows.map((r) => r[0])).toEqual([2700, 2650, 6600]);
+    expect(new Set(rows.map((r) => r[1]))).toEqual(new Set(["exact"]));
+    expect(rows.map((r) => r[2])).toEqual([1, 1, 2]);   // 02:23 + 45 min ends 03:08; the next starts 03:10
+    expect(rows[0]![3]).toBe(21);                         // 02:23 UTC = 21:23 EST
+    expect(db.getMeta("extra_capabilities")).toBe("time_of_day");
+  });
+
+  it("uses TMDB: runtimes, posters, episode stills, one-offs settled, arcs joined to their show", async () => {
+    const show = { media_type: "tv" as const, tmdb_id: 60574, name: "Peaky Blinders", year: "2013", poster_path: "/p.jpg", backdrop_path: "/b.jpg",
+      genres: ["Drama", "Crime"], overview: "Birmingham.", runtime_min: 58, seasons: 2, episodes: 12, first_air_date: "2013-09-12", country: "GB" };
+    const movie = { ...show, media_type: "movie" as const, tmdb_id: 646380, name: "Don't Look Up", genres: ["Comedy"], runtime_min: 138, seasons: null, episodes: null };
+    const tmdb = {
+      titles: { [queryKey("tv", "Peaky Blinders")]: show, [queryKey("movie", "Don't Look Up")]: movie },
+      resolutions: { "Peaky Blinders: Sick Puppy": { kind: "episode" as const, show: "Peaky Blinders", episode: "Sick Puppy" } },
+      parents: { "Peaky Blinders: Small Heath Arc": { parent: "Peaky Blinders", season: "Small Heath Arc" } },
+      episodes: { "60574": [[1, 6, "Episode 6", 74, "/s16.jpg", "2013-10-17"], [2, 1, "Episode 1", 79, null, "2014-10-02"]] as [number, number, string, number, string | null, string][] },
+    };
+    const text = `Title,Date
+"Peaky Blinders: Season 1: Episode 6","2/1/26"
+"Peaky Blinders: Sick Puppy","2/2/26"
+"Peaky Blinders: Small Heath Arc: Episode 1","2/3/26"
+"Peaky Blinders: Small Heath Arc: Episode 2","2/4/26"
+"Don't Look Up","2/5/26"
+`;
+    const db = await build([text], tmdb);
+    expect(Object.fromEntries(db.tuples("SELECT video_id, est_s FROM watches"))).toMatchObject({
+      "ep:peaky-blinders|season-1|episode-6": 74 * 60, "mv:don-t-look-up": 138 * 60 });
+    expect(db.value("SELECT thumb_small FROM items WHERE item_id = 'ep:peaky-blinders|season-1|episode-6'")).toBe("https://image.tmdb.org/t/p/w300/s16.jpg");
+    expect(db.tuples("SELECT DISTINCT title FROM creators")).toEqual([["Peaky Blinders"]]);
+    expect(db.value("SELECT COUNT(*) FROM items WHERE json_extract(extra, '$.season') = 'Small Heath Arc'")).toBe(2);
+    expect(db.value("SELECT COUNT(*) FROM catalog_episodes WHERE creator_id = 'show:peaky-blinders'")).toBe(2);
+    expect(db.value("SELECT url FROM creators")).toBe("https://www.netflix.com/search?q=Peaky%20Blinders");
+  });
+
+  it("answers the show stats through the API", async () => {
+    const db = await build([QUICK]);
+    const api = new StatsApi();
+    const ctx = { db, timeZone: NY, today: "2026-12-01", platform: { id: "netflix", name: "Netflix", capabilities: ["genres", "series"] } };
+    expect(api.handle(ctx, "/api/shows/progress").body).toMatchObject({ data: { summary: { finished: 0 } } });
+    expect(api.handle(ctx, "/api/meta").body).toMatchObject({ platform: { capabilities: ["estimated_time", "genres", "series"] } });
+    expect(api.handle(ctx, "/api/show/show%3Astranger-things").status).toBe(200);
+    expect(api.handle(ctx, "/api/shows/nope").status).toBe(404);
+    expect(api.handle({ ...ctx, platform: { ...ctx.platform, capabilities: [] } }, "/api/shows/progress").status).toBe(404);
+  });
+
+  it("quotes search links like Python", () => {
+    expect(pyQuote("Don't Look Up: Part 2/3 & ü")).toBe("Don%27t%20Look%20Up%3A%20Part%202/3%20%26%20%C3%BC");
   });
 });

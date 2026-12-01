@@ -11,8 +11,9 @@ import * as evolution from "./evolution";
 import * as overview from "./overview";
 import * as patterns from "./patterns";
 import * as records from "./records";
+import * as shows from "./shows";
 import * as tops from "./tops";
-import { type Personalities, wrapped } from "./wrapped";
+import { netflixWrapped, type Personalities, wrapped } from "./wrapped";
 import { WATCH_CONFIG } from "../youtube/watchtime";
 
 export interface StatsContext {
@@ -36,8 +37,20 @@ type Handler = (ctx: StatsContext, q: Query, m: RegExpExecArray) => unknown;
 
 const TOP_KINDS: Record<string, (db: Db, r: Range, f: Filters, n: number) => unknown> = {
   channels: tops.topChannels, videos: tops.topVideos, categories: tops.topCategories, genres: tops.topGenres,
-  tags: tops.topTags, artists: tops.topArtists, songs: tops.topSongs,
+  tags: tops.topTags, artists: tops.topArtists, songs: tops.topSongs, movies: shows.topMovies,
 };
+const SHOW_KINDS: Record<string, (db: Db, r: Range, f: Filters, n: number) => unknown> = {
+  progress: (db, r, f, n) => shows.progress(db, r, f, n),
+  binges: (db, r, f, n) => shows.binges(db, r, f, Math.min(n, 50)),
+  days: (db, r, f, n) => shows.episodeDays(db, r, f, Math.min(n, 20)),
+  rewatches: (db, r, f, n) => shows.rewatches(db, r, f, n),
+  split: (db, r, f) => shows.split(db, r, f),
+  home: (db, r, f) => shows.home(db, r, f),
+  anime: (db, r, f) => shows.anime(db, r, f),
+  anime_page: (db, r, f) => shows.animePage(db, r, f),
+};
+/** Capabilities the build may record the data turned out to have (backend/ytw/connectors/base.py CAPABILITIES). */
+const EXTRA_CAPABILITIES = new Set(["time_of_day", "estimated_time"]);
 const PATTERN_KINDS: Record<string, (db: Db, r: Range, f: Filters) => unknown> = {
   clock: patterns.clock, heatmap: patterns.heatmap, calendar: patterns.calendar, monthly: patterns.monthly,
   weekday_weekend: patterns.weekdayWeekend,
@@ -61,6 +74,8 @@ function orNotFound<T>(v: T | null, what: string): T {
   if (v === null) throw new StatsError(404, `${what} not found`);
   return v;
 }
+
+const has = (ctx: StatsContext, cap: string) => (ctx.platform.capabilities ?? []).includes(cap);
 
 function requireCap(ctx: StatsContext, cap: string): void {
   if (!(ctx.platform.capabilities ?? []).includes(cap)) throw new StatsError(404, `${String(ctx.platform.name)} has no ${cap} data`);
@@ -136,6 +151,18 @@ const ROUTES: [RegExp, Handler][] = [
     const [r] = parse(ctx, q);
     return { range: r.toDict(), ...ads.ads(ctx.db, r) };
   }],
+  [/^\/api\/shows\/([^/]+)$/, (ctx, q, m) => {
+    requireCap(ctx, "series");
+    const fn = SHOW_KINDS[m[1]!];
+    if (!fn) throw new StatsError(404, `unknown show stat: ${m[1]}`);
+    const [r, f] = parse(ctx, q);
+    return { range: r.toDict(), data: fn(ctx.db, r, f, limit(q, m[1] === "binges" || m[1] === "days" ? 10 : 50)) };
+  }],
+  [/^\/api\/show\/([^/]+)$/, (ctx, q, m) => {
+    requireCap(ctx, "series");
+    const [, f] = parse(ctx, q);
+    return orNotFound(shows.showDetail(ctx.db, decodeURIComponent(m[1]!), f, ctx.today), "show");
+  }],
   [/^\/api\/channel\/([^/]+)$/, (ctx, q, m) => {
     const [r, f] = parse(ctx, q);
     return orNotFound(details.channel(ctx.db, decodeURIComponent(m[1]!), r, f), "channel");
@@ -157,14 +184,20 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/wrapped\/(-?\d+)$/, (ctx, q, m) => {
     const y = yearParam(m[1]!);
     const [, f] = parse(ctx, q);
-    return wrapped(ctx.db, y, f, ctx.personalities ?? {}, ctx.today, q.get("mode") ?? "all");
+    const mode = q.get("mode") ?? "all";
+    if (has(ctx, "series")) {
+      if (!["all", "videos", "shorts"].includes(mode)) throw new StatsError(400, "mode must be one of all, videos, shorts");
+      return { ...netflixWrapped(ctx.db, y, f, ctx.personalities ?? {}, ctx.today, has(ctx, "time_of_day"), has(ctx, "anime")),
+        platform: String(ctx.platform.id) };
+    }
+    return wrapped(ctx.db, y, f, ctx.personalities ?? {}, ctx.today, mode);
   }],
 ];
 
 /** A small LRU of answers, dropped whenever the database is rebuilt (built_at changes). */
 export class StatsApi {
-  private cache = new Map<string, unknown>();
-  private stamp: string | null = null;
+  /** One cache per database (each app has its own), so answers can never cross between apps. */
+  private caches = new WeakMap<Db, { stamp: string | null; answers: Map<string, unknown> }>();
 
   constructor(private readonly size = 512) {}
 
@@ -174,22 +207,27 @@ export class StatsApi {
     const route = ROUTES.find(([re]) => re.test(u.pathname));
     if (!route) return { status: 404, body: { detail: "Not Found" } };
     const stamp = ctx.db.getMeta("built_at");
-    if (stamp !== this.stamp) {
-      this.cache.clear();
-      this.stamp = stamp;
+    let cache = this.caches.get(ctx.db);
+    if (!cache || cache.stamp !== stamp) {
+      cache = { stamp, answers: new Map() };
+      this.caches.set(ctx.db, cache);
     }
+    const answers = cache.answers;
     const sorted = [...u.searchParams.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-    const key = `${ctx.today}|${u.pathname}?${new URLSearchParams(sorted).toString()}`;
-    if (this.cache.has(key)) {
-      const body = this.cache.get(key);
-      this.cache.delete(key);
-      this.cache.set(key, body);
+    const key = `${ctx.today}|${String(ctx.platform.id)}|${(ctx.platform.capabilities ?? []).join(",")}|${u.pathname}?${new URLSearchParams(sorted).toString()}`;
+    if (answers.has(key)) {
+      const body = answers.get(key);
+      answers.delete(key);
+      answers.set(key, body);
       return { status: 200, body };
     }
     try {
-      const body = route[1](ctx, u.searchParams, route[0].exec(u.pathname)!);
-      this.cache.set(key, body);
-      if (this.cache.size > this.size) this.cache.delete(this.cache.keys().next().value!);
+      // what this data can show (e.g. real times of day) is recorded with it by the build
+      const extra = (ctx.db.getMeta("extra_capabilities") ?? "").split(",").filter((c) => EXTRA_CAPABILITIES.has(c));
+      const caps = [...new Set([...(ctx.platform.capabilities ?? []), ...extra])].sort();
+      const body = route[1]({ ...ctx, platform: { ...ctx.platform, capabilities: caps } }, u.searchParams, route[0].exec(u.pathname)!);
+      answers.set(key, body);
+      if (answers.size > this.size) answers.delete(answers.keys().next().value!);
       return { status: 200, body };
     } catch (e) {
       if (e instanceof StatsError) return { status: e.status, body: { detail: e.message } };
