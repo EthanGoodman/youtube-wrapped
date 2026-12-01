@@ -2,7 +2,16 @@
  * Signing in and out. Signing out (or in as someone else) also forgets the stats this browser built and kept,
  * so the next person on a shared computer never sees them.
  */
-import { sendJson } from "./http";
+import { getJson, sendJson } from "./http";
+
+export interface MeAnswer<U = { id: string; username: string }> {
+  user: U | null;
+  google_available: boolean;
+}
+
+/** Who's signed in (or null), and whether Google sign-in is offered. Also hands the page a CSRF token. */
+export const fetchMe = <U>() => getJson<MeAnswer<U>>("/api/account/me");
+export const ME_KEY = ["me"] as const;
 
 async function forgetLocalStats(): Promise<void> {
   if (!__ON_WORKER__) return;

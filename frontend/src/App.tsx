@@ -23,7 +23,7 @@ import { RecordsPage } from "./overview/RecordsPage";
 import { EvolutionPage } from "./overview/EvolutionPage";
 import { AdsPage, SearchPage } from "./overview/MorePages";
 import { AlbumDetailPage, CategoryDetailPage, ChannelDetailPage, GenreDetailPage, VideoDetailPage, YearDetailPage } from "./overview/DetailPages";
-import { usePlatforms } from "./api";
+import { HAS_SOCIAL, usePlatforms } from "./api";
 import { HubLink, PLATFORM_IDS, setVocab, useCapability } from "./platform";
 import { applyThemeColors, themeOf } from "./themes";
 
@@ -61,8 +61,8 @@ export function App() {
         <Route path="/reset" element={<HubPage page={<ResetPage />} />} />
         <Route path="/account" element={<HubPage page={<AccountPage />} />} />
         <Route path="/welcome" element={<HubPage page={<WelcomePage />} />} />
-        <Route path="/explore" element={<HubPage page={<ExplorePage />} />} />
-        <Route path="/friends" element={<HubPage page={<FriendsPage />} />} />
+        <Route path="/explore" element={HAS_SOCIAL ? <HubPage page={<ExplorePage />} /> : <Navigate to="/" replace />} />
+        <Route path="/friends" element={HAS_SOCIAL ? <HubPage page={<FriendsPage />} /> : <Navigate to="/" replace />} />
         <Route path="/:platform/*" element={<PlatformOrProfile />} />
       </Routes>
     </>
@@ -83,7 +83,8 @@ function HubPage({ page = <Hub /> }: { page?: React.ReactNode }) {
 /** /@ada is a person's profile; /netflix is an app. */
 function PlatformOrProfile() {
   const { platform } = useParams();
-  return isProfilePath(platform) ? <HubPage page={<ProfilePage username={platform.slice(1)} />} /> : <PlatformApp />;
+  if (isProfilePath(platform)) return HAS_SOCIAL ? <HubPage page={<ProfilePage username={platform.slice(1)} />} /> : <Navigate to="/" replace />;
+  return <PlatformApp />;
 }
 
 function PlatformApp() {

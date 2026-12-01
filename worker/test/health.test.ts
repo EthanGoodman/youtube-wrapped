@@ -16,6 +16,13 @@ describe("api", () => {
     expect(await res.json()).toEqual({ error: "not_found", detail: "Not found." });
   });
 
+  it("says which build of the site it serves", async () => {
+    const res = await exports.default.fetch("https://shelf.test/api/build");
+    expect(res.status).toBe(200);
+    const { build } = await res.json<{ build: string | null }>();
+    expect(build === null || /^\/assets\/index-[A-Za-z0-9_-]+\.js$/.test(build)).toBe(true);
+  });
+
   it("sends the standard security headers", async () => {
     const res = await exports.default.fetch("https://shelf.test/api/health");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");

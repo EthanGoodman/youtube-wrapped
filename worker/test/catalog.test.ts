@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseDuration, topicName, videoFromApi } from "../src/youtube/api";
 import { dailyCleanup } from "../src/cleanup";
 import { KEEP_SECONDS, lookup, quotaDay } from "../src/youtube/catalog";
+import { decodeLookup, type WireLookup } from "../../shared/src/youtube/wire";
 import { call, signIn, type SignedIn } from "./helpers";
 
 const NOW = 1_795_000_000;
@@ -149,12 +150,16 @@ describe("POST /api/catalog/youtube", () => {
     expect((await post({ videos: "abc" })).status).toBe(400);
   });
 
-  it("answers with the lookup", async () => {
+  it("answers with the lookup, in the compact wire format", async () => {
     fakeYouTube(new Set(["v0000000000"]));
-    const res = await post({ videos: ["v0000000000"] });
+    const res = await post({ videos: ["v0000000000", "gone0000001"] });
     expect(res.status).toBe(200);
-    const body = await res.json<{ videos: Record<string, { status: string }>; pending: unknown }>();
-    expect(body.videos.v0000000000!.status).toBe("ok");
+    const wire = await res.json<WireLookup>();
+    expect(wire.v).toBe(2);
+    expect(wire.videos.gone0000001).toEqual({ s: "m" });
+    const body = decodeLookup(wire);
+    expect(body.videos.v0000000000).toMatchObject({ status: "ok", title: "Video v0000000000", duration_s: 253, category_id: "20" });
+    expect(body.categories).toEqual({ 10: "Music", 20: "Gaming" });
   });
 });
 

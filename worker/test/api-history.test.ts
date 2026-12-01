@@ -139,6 +139,14 @@ describe("deleting and downloading", () => {
     expect(await env.DB.prepare("SELECT count(*) AS n FROM summaries").first("n")).toBe(0);
   });
 
+  it("deletes every app's data at once, and keeps the account", async () => {
+    await put("youtube", youtubeFile());
+    const res = await call("/api/history", { method: "DELETE" }, me);
+    expect(await res.json()).toEqual({ deleted: 1 });
+    expect(await (await call("/api/apps", {}, me)).json()).toEqual([]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE id = ?").bind(DEV).first("n")).toBe(1);
+  });
+
   it("downloads everything that's stored", async () => {
     await put("youtube", youtubeFile());
     const res = await call("/api/history", {}, me);

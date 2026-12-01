@@ -13,8 +13,9 @@ export { BACKEND } from "./data/config";
 export { ApiError, appToken, csrfToken, detailText, getJson, sendBody, sendJson, uploadFile } from "./data/http";
 export { fetchStats, useStats } from "./data/stats";
 export { type HubYear, type PlatformSummary, useHubYears, usePlatforms } from "./data/apps";
-export { cancelSourceJob, type DataSource, deleteSource, type Job, runSourceStep, setSyncPaused, uploadSource, useSources } from "./data/sources";
+export { cancelSourceJob, type DataSource, deleteAllAppData, deleteSource, type Job, runSourceStep, setSyncPaused, uploadSource, useSources } from "./data/sources";
 export { deleteAccount, logIn, logOut, logOutEverywhere } from "./data/session";
+export { HAS_SOCIAL } from "./data/features";
 
 /** What the current app's data covers. */
 export const useMeta = () => useMetaOf<Meta>();

@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { HistoryFile } from "../src/records";
-import type { CatalogLookup } from "../src/youtube/catalog";
 import { CATALOG_BATCH, catalogIds, historyFile, lookupAll, parseJson, readWatchHistory, storedFile } from "../src/youtube/importer";
 import { parseTakeout } from "../src/youtube/takeout";
 import { listZip, readFromZip, ZipRejected } from "../src/zip";
@@ -100,8 +99,8 @@ describe("from Takeout to the stored file", () => {
     const res = await lookupAll({ videos, channels: ["UC1"] }, async (b) => {
       asked.push(b.videos.length + b.channels.length);
       expect(b.videos.length).toBeLessThanOrEqual(CATALOG_BATCH);
-      return { videos: Object.fromEntries(b.videos.slice(1).map((v) => [v, { status: "missing" }])), channels: {},
-        categories: { 10: "Music" }, pending: { videos: b.videos.slice(0, 1), channels: b.channels } } as unknown as CatalogLookup;
+      return { v: 2, videos: Object.fromEntries(b.videos.slice(1).map((v) => [v, { s: "m" as const }])), channels: {},
+        categories: { 10: "Music" }, pending: { videos: b.videos.slice(0, 1), channels: b.channels } };
     });
     expect(asked.reduce((a, b) => a + b, 0)).toBe(videos.length + 1);
     expect(Object.keys(res.videos)).toHaveLength(videos.length - 3);

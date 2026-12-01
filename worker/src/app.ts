@@ -24,6 +24,12 @@ app.get("/health", async (c) => {
     return c.json({ ok: false }, 503);
   }
 });
+/** Which build of the site this Worker serves, so an open tab running an older one knows to reload. */
+app.get("/build", async (c) => {
+  const page = await c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
+  const build = /\/assets\/index-[A-Za-z0-9_-]+\.js/.exec(await page.text())?.[0] ?? null;
+  return c.json({ build });
+});
 app.route("/account", account);
 app.route("/apps", apps);
 app.route("/history", history);

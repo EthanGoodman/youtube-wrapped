@@ -4,7 +4,7 @@
  * engine reads the export, uploads only the minimized history, then rebuilds the stats), and deleting removes
  * the stored history.
  */
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BROWSER_APPS } from "../../../shared/src/browser-apps";
 import PLATFORMS from "../../../shared/src/generated/platforms.json";
 import type { Headline, ImportJob } from "../engine/protocol";
@@ -53,9 +53,9 @@ const asJob = (j: ImportJob): Job => ({ id: j.id, platform: j.app, step: "ingest
   started: j.started, ended: j.ended, cancelling: j.cancelling });
 
 /** On the Worker: the apps this browser can import, with what's stored and any import in progress. */
-async function workerSources(): Promise<Sources> {
+async function workerSources(qc: QueryClient): Promise<Sources> {
   const { ask } = await engine();
-  const [stored, job] = await Promise.all([storedApps(), ask<ImportJob | null>({ kind: "job" })]);
+  const [stored, job] = await Promise.all([storedApps(qc), ask<ImportJob | null>({ kind: "job" })]);
   const has = new Map(stored.map((a) => [a.app, a]));
   const sources = await Promise.all(BROWSER_APPS.map(async (id): Promise<DataSource> => {
     const p = PLATFORMS.find((x) => x.id === id)!;
@@ -73,9 +73,10 @@ async function workerSources(): Promise<Sources> {
 
 /** Every importable app with its status; polls every second while a job runs. */
 export function useSources() {
+  const qc = useQueryClient();
   return useQuery<Sources, ApiError>({
     queryKey: ["sources"],
-    queryFn: () => (__ON_WORKER__ ? workerSources() : getJson<Sources>("/api/sources")),
+    queryFn: () => (__ON_WORKER__ ? workerSources(qc) : getJson<Sources>("/api/sources")),
     staleTime: 0,
     refetchInterval: (q) => (q.state.data?.sources.some((s) => s.job?.state === "running") ? 1000 : false),
   });
@@ -101,6 +102,17 @@ export async function deleteSource(id: string): Promise<void> {
     return;
   }
   await sendJson("DELETE", `/api/sources/${id}`);
+}
+
+/** Delete every app's data (the account stays). */
+export async function deleteAllAppData(): Promise<void> {
+  if (__ON_WORKER__) {
+    await sendJson("DELETE", "/api/history");
+    const { ask } = await engine();
+    await ask({ kind: "forget", app: null });
+    return;
+  }
+  await sendJson("DELETE", "/api/sources");
 }
 
 export async function cancelSourceJob(id: string): Promise<void> {

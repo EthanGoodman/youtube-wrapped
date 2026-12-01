@@ -4,6 +4,7 @@
  *   GET    /api/history/:app   that app's file, gzip JSON
  *   DELETE /api/history/:app   that app's file, its import records and its summaries
  *   GET    /api/history        "Download my data": every app, as stored
+ *   DELETE /api/history        every app's file, imports and summaries ("Delete all app data"; the account stays)
  */
 import { Hono } from "hono";
 import { App, HistoryFile } from "../../../shared/src/records";
@@ -29,6 +30,14 @@ function appParam(value: string): App {
 export const history = new Hono<AppEnv>()
   .use(requireUser)
   .get("/", async (c) => c.json(await exportHistory(c.env.FILES, c.var.userId)))
+  .delete("/", async (c) => {
+    const files = await deleteHistory(c.env.FILES, c.var.userId);
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM imports WHERE user_id = ?").bind(c.var.userId),
+      c.env.DB.prepare("DELETE FROM summaries WHERE user_id = ?").bind(c.var.userId),
+    ]);
+    return c.json({ deleted: files });
+  })
   .get("/:app", async (c) => {
     const object = await c.env.FILES.get(historyKey(c.var.userId, appParam(c.req.param("app"))));
     if (!object) throw notFound();

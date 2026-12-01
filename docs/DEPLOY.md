@@ -112,14 +112,16 @@ Accounts need the site's own domain (for email links and the sender address) and
 ## Working locally (no account needed)
 
 ```
-cd ../frontend && npm run build:cloud && cd ../worker   # the cloud build of the site (stats computed in the browser)
-python ../scripts/worker_dev.py   # applies the migrations to a local D1, serves the site and API at http://localhost:8787
+python ../scripts/worker_dev.py   # builds the site, applies the migrations to a local D1, serves it at http://localhost:8787
 npm test        # runs the Worker tests inside the Workers runtime with a throwaway D1 and R2
 ```
 
 `scripts/worker_dev.py` is `npm run dev` plus the site's secrets (`ACCOUNTS_KEY`, the Google client, the YouTube
-key), read from your keychain and handed to Wrangler for that run only (never written to a file). Locally,
-account emails aren't sent: Wrangler prints each one, with its link, in that terminal. For frontend work,
+key), read from your keychain and handed to Wrangler for that run only (never written to a file). After changing
+frontend code, stop it (Ctrl+C) and run it again: Wrangler reads the site's file list when it starts.
+
+Locally, account emails aren't sent: the terminal shows each one's address and subject, and a `Text:` line with
+the path of a file holding the email (open it for the confirmation or reset link). For frontend work,
 `npm run dev:cloud` in `frontend/` serves the cloud build with hot reload against that Worker.
 
 In the cloud build your browser does the work: Add an app reads the Takeout .zip in the page, only the

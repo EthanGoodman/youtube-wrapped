@@ -5,7 +5,8 @@
  */
 import { type HistoryFile, SCHEMA_VERSION } from "../records";
 import { isZip, readFromZip, ZipRejected } from "../zip";
-import { type CatalogLookup, trimLabels } from "./catalog";
+import { trimLabels } from "./catalog";
+import type { BrowserCatalog, WireLookup } from "./wire";
 import type { ParsedTakeout } from "./takeout";
 
 export const WATCH_HISTORY = "watch-history.json";
@@ -51,16 +52,16 @@ export function catalogIds(h: HistoryFile): { videos: string[]; channels: string
   return { videos: [...videos], channels: [...channels] };
 }
 
-export type CatalogPost = (body: { videos: string[]; channels: string[] }) => Promise<CatalogLookup>;
+export type CatalogPost = (body: { videos: string[]; channels: string[] }) => Promise<WireLookup>;
 
-/** Look everything up, CATALOG_BATCH ids at a time, a few requests at once. */
+/** Look everything up, CATALOG_BATCH ids at a time, a few requests at once; the answers merged, in wire form. */
 export async function lookupAll(ids: { videos: string[]; channels: string[] }, post: CatalogPost,
-  onProgress: (done: number, total: number) => void = () => {}, parallel = 4): Promise<CatalogLookup> {
+  onProgress: (done: number, total: number) => void = () => {}, parallel = 4): Promise<WireLookup> {
   const batches: { videos: string[]; channels: string[] }[] = [];
   for (let i = 0; i < ids.videos.length; i += CATALOG_BATCH) batches.push({ videos: ids.videos.slice(i, i + CATALOG_BATCH), channels: [] });
   for (let i = 0; i < ids.channels.length; i += CATALOG_BATCH) batches.push({ videos: [], channels: ids.channels.slice(i, i + CATALOG_BATCH) });
   if (!batches.length) batches.push({ videos: [], channels: [] }); // still fetch the category names
-  const out: CatalogLookup = { videos: {}, channels: {}, categories: {}, pending: { videos: [], channels: [] } };
+  const out: WireLookup = { v: 2, videos: {}, channels: {}, categories: {}, pending: { videos: [], channels: [] } };
   let next = 0;
   let done = 0;
   const total = ids.videos.length + ids.channels.length;
@@ -82,6 +83,6 @@ export async function lookupAll(ids: { videos: string[]; channels: string[] }, p
 }
 
 /** The history file to store: the export's own titles and names kept only where the catalog can't supply them. */
-export function storedFile(h: HistoryFile, catalog: Pick<CatalogLookup, "videos" | "channels">): HistoryFile {
+export function storedFile(h: HistoryFile, catalog: Pick<BrowserCatalog, "videos" | "channels">): HistoryFile {
   return { ...h, labels: trimLabels(h.labels, catalog.videos, catalog.channels) };
 }

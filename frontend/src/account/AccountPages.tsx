@@ -4,7 +4,8 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError, deleteAccount, getJson, logIn, logOut, logOutEverywhere, sendJson } from "../api";
+import { ApiError, deleteAccount, deleteAllAppData, getJson, HAS_SOCIAL, logIn, logOut, logOutEverywhere, sendJson } from "../api";
+import { fetchMe, ME_KEY } from "../data/session";
 import { HubLink } from "../platform";
 import { MainNav } from "../social/parts";
 
@@ -21,7 +22,7 @@ export interface Me {
 
 export function useMe() {
   return useQuery<{ user: Me | null; google_available: boolean }, ApiError>({
-    queryKey: ["me"], queryFn: () => getJson("/api/account/me"), staleTime: 30_000,
+    queryKey: ME_KEY, queryFn: () => fetchMe<Me>(), staleTime: 30_000,
   });
 }
 
@@ -392,7 +393,7 @@ export function AccountPage() {
     <Frame title="Account" wide>
       <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
         <nav aria-label="Account sections" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:gap-0 lg:overflow-visible lg:px-0">
-          {SECTIONS.map((x) => {
+          {SECTIONS.filter((x) => x.id !== "privacy" || HAS_SOCIAL).map((x) => {
             const on = x.id === section;
             return (
               <button key={x.id} type="button" onClick={() => setParams({ s: x.id }, { replace: true })} aria-current={on ? "page" : undefined}
@@ -424,7 +425,7 @@ export function AccountPage() {
               {u.has_password && <TwoFactorCard u={u} onDone={refresh} />}
             </>
           )}
-          {section === "privacy" && <PrivacyCard />}
+          {section === "privacy" && HAS_SOCIAL && <PrivacyCard />}
           {section === "devices" && <DevicesCard onDone={async () => { await refresh(); navigate("/login"); }} />}
           {section === "activity" && <ActivityCard />}
           {section === "data" && <DataCard />}
@@ -666,7 +667,7 @@ function DataCard() {
         <form className="mt-4 max-w-xl" onSubmit={async (e) => {
           e.preventDefault();
           if (typed.trim().toUpperCase() !== "DELETE") return;
-          if (await a.run(() => sendJson("DELETE", "/api/sources")) !== null) setDone(true);
+          if (await a.run(() => deleteAllAppData()) !== null) setDone(true);
           qc.invalidateQueries();
         }}>
           <p className="m-0 mb-4 text-[16px]"><strong style={{ color: RED }}>Are you sure?</strong> This removes every app's history, every file you uploaded and every saved key. Your whole shelf is gone and it can't be undone. Your account stays.</p>

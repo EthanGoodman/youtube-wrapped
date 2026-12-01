@@ -15,18 +15,17 @@ import { StatsApi } from "../../../shared/src/stats/api";
 import { Db } from "../../../shared/src/stats/db";
 import { todayIn } from "../../../shared/src/stats/py";
 import { buildYouTube } from "../../../shared/src/youtube/build";
-import type { CatalogLookup } from "../../../shared/src/youtube/catalog";
+import { dueForRefresh, emptyCatalog, type Ids, KEEP_MS, merge, missing, prune, view } from "../../../shared/src/youtube/catalog-cache";
 import { catalogIds, historyFile, lookupAll, parseJson, readWatchHistory, storedFile } from "../../../shared/src/youtube/importer";
 import { parseTakeout } from "../../../shared/src/youtube/takeout";
+import type { BrowserCatalog, WireLookup } from "../../../shared/src/youtube/wire";
 import { ZipRejected } from "../../../shared/src/zip";
 import { ApiError, getJson, readError, sendBody, sendJson, setCsrfToken } from "../data/http";
-import { cacheClear, cacheDelete, cacheGet, cachePut } from "./cache";
+import { cacheClear, cacheDelete, catalogGet, catalogPut, statsGet, statsPut } from "./cache";
 import type { EngineReply, EngineRequest, Envelope, Headline, HubYear, ImportJob } from "./protocol";
 
 declare const self: DedicatedWorkerGlobalScope;
 
-/** The catalog's facts may be kept at most 30 days (YouTube API terms), and so may a database built from them. */
-const CACHE_DAYS = 30;
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const num = (n: number) => n.toLocaleString("en-US");
 
@@ -58,7 +57,7 @@ async function pipe(data: BlobPart, stream: CompressionStream | DecompressionStr
   return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(stream)).arrayBuffer());
 }
 
-const postCatalog = (body: { videos: string[]; channels: string[] }) => sendJson<CatalogLookup>("POST", "/api/catalog/youtube", body);
+const postCatalog = (body: Ids) => sendJson<WireLookup>("POST", "/api/catalog/youtube", body);
 
 /** Whose stats these are: cached databases are kept per person, so a shared browser never mixes them up. */
 let me: Promise<string> | null = null;
@@ -71,25 +70,54 @@ const userId = () => (me ??= getJson<{ user: { id: string } | null }>("/api/acco
 }));
 const cacheKey = async (app: string) => `${await userId()}:${app}`;
 
+/**
+ * The catalog facts for these ids: from this browser's catalog store, asking the server only for what it
+ * doesn't have yet (or has expired). Also says when the oldest fact was fetched.
+ */
+async function catalogFor(key: string, ids: Ids, onStep: (line: string) => void): Promise<{ catalog: BrowserCatalog; oldest: number }> {
+  let store = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());
+  const need = missing(store, ids);
+  const count = need.videos.length + need.channels.length;
+  if (count || !Object.keys(store.categories).length) {
+    if (count) onStep(`Looking up ${num(need.videos.length)} videos and ${num(need.channels.length)} channels`);
+    const answer = await lookupAll(need, postCatalog, (done, total) => {
+      if (done === total || done % 5000 < 500) onStep(`Looked up ${num(done)} of ${num(total)}`);
+    });
+    store = merge(store, answer, Date.now());
+  }
+  await catalogPut(key, store);
+  return view(store, ids);
+}
+
+/**
+ * Catalog facts get old: refresh the ones nearing 30 days in the background, a capped number per visit, so
+ * they're replaced before they expire and a rebuild rarely has to wait for the server.
+ */
+async function refreshCatalog(app: string): Promise<void> {
+  const key = await cacheKey(app);
+  const store = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());
+  const due = dueForRefresh(store, { videos: Object.keys(store.videos), channels: Object.keys(store.channels) }, Date.now());
+  if (!due.videos.length && !due.channels.length) return;
+  const answer = await lookupAll(due, postCatalog);
+  const latest = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());   // an import may have added to it meanwhile
+  await catalogPut(key, merge(latest, answer, Date.now()));
+}
+
 /** Build the stats database from a stored history file, or reopen it from this browser's cache. */
 async function build(app: string, gz: Uint8Array, onStep: (line: string) => void = () => {}): Promise<Db> {
   const SQL = await sql();
   const sha = await sha256(gz as BufferSource);
   const key = await cacheKey(app);
-  const cached = await cacheGet(key);
-  if (cached && cached.sha === sha && Date.now() - cached.savedAt < CACHE_DAYS * 86_400_000) return new Db(new SQL.Database(cached.bytes));
+  const cached = await statsGet(key);
+  if (cached && cached.sha === sha && Date.now() < cached.validUntil) return new Db(new SQL.Database(cached.bytes));
 
   const history = HistoryFile.parse(JSON.parse(new TextDecoder().decode(await pipe(gz as BlobPart, new DecompressionStream("gzip")))));
-  const ids = catalogIds(history);
-  onStep(`Looking up ${num(ids.videos.length)} videos and ${num(ids.channels.length)} channels`);
-  const catalog = await lookupAll(ids, postCatalog, (done, total) => {
-    if (done === total || done % 5000 < 500) onStep(`Looked up ${num(done)} of ${num(total)}`);
-  });
+  const { catalog, oldest } = await catalogFor(key, catalogIds(history), onStep);
   onStep("Working out your stats");
   const db = buildYouTube(SQL, history, catalog, { timeZone });
   const pending = catalog.pending.videos.length + catalog.pending.channels.length;
   if (pending) onStep(`${num(pending)} titles couldn't be looked up today; they'll fill in on a later visit`);
-  else await cachePut(key, { sha, savedAt: Date.now(), bytes: db.raw.export() });   // partial lookups aren't cached
+  else await statsPut(key, { sha, validUntil: oldest + KEEP_MS, bytes: db.raw.export() });   // partial lookups aren't kept
   return db;
 }
 
@@ -105,7 +133,9 @@ function load(app: string): Promise<Db | null> {
         return null;
       }
       if (!res.ok) throw await readError(res);
-      return build(app, new Uint8Array(await res.arrayBuffer()));
+      const db = await build(app, new Uint8Array(await res.arrayBuffer()));
+      refreshCatalog(app).catch(() => undefined);   // best effort: a failed refresh just runs again next visit
+      return db;
     })();
     p.catch(() => loaded.delete(app));
     loaded.set(app, p);
@@ -160,11 +190,7 @@ async function runImport(app: string, file: File): Promise<void> {
     if (!parsed.plays.length) throw new ZipRejected("No watched videos in this file. Is YouTube history turned on for your account?");
     step(`Found ${num(parsed.plays.length)} videos watched and ${num(parsed.counts.ad)} ads (searches are never kept)`);
     const h = historyFile(parsed);
-    const ids = catalogIds(h);
-    step(`Looking up ${num(ids.videos.length)} videos and ${num(ids.channels.length)} channels`);
-    const catalog = await lookupAll(ids, postCatalog, (done, total) => {
-      if (done === total || done % 5000 < 500) step(`Looked up ${num(done)} of ${num(total)}`);
-    });
+    const { catalog } = await catalogFor(await cacheKey(app), catalogIds(h), step);
     step("Saving to your account");
     const gz = await pipe(new TextEncoder().encode(JSON.stringify(storedFile(h, catalog))), new CompressionStream("gzip"));
     await sendBody("PUT", `/api/history/${app}`, gz as BodyInit, "application/gzip", { "X-File-SHA256": await sha256(raw as BufferSource) });

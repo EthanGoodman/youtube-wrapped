@@ -86,7 +86,7 @@ describe("building from a history file", () => {
         b: video({ title: "B", duration_s: 600, topics: ["Music"], tags: ["tag one"] }),
         c: video({ status: "missing" }),
       },
-      channels: { UCx: { status: "ok", title: "Chan X", handle: "@x", avatar_url: null, subscriber_count: 3, video_count: 1, view_count: 9,
+      channels: { UCx: { status: "ok", title: "Chan X", handle: "@x", avatar_url: null, subscriber_count: 3, video_count: 1,
         country: null, created_at: null, topics: [] } },
       categories: { 10: "Music" },
     });

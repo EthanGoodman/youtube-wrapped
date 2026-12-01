@@ -1,7 +1,7 @@
 /* Pieces of the social pages: the top-bar links, the friend button, and the taste match. */
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { ApiError } from "../api";
+import { ApiError, HAS_SOCIAL } from "../api";
 import { HubLink } from "../platform";
 import { useMe } from "../account/AccountPages";
 import { UserMenu } from "../profile/ProfilePage";
@@ -15,7 +15,7 @@ import { BothLove, Match, Person, Relationship, useFriendsSummary, useRelationAc
 export function MainNav({ shelf = true }: { shelf?: boolean }) {
   const me = useMe();
   const signedIn = !!me.data?.user;
-  const summary = useFriendsSummary(signedIn);
+  const summary = useFriendsSummary(signedIn && HAS_SOCIAL);
   const { pathname } = useLocation();
   const n = summary.data?.incoming ?? 0;
   const link = (to: string, label: React.ReactNode, here: boolean) => (
@@ -27,8 +27,8 @@ export function MainNav({ shelf = true }: { shelf?: boolean }) {
   return (
     <nav aria-label="Main" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[15px] font-medium">
       {shelf && link("/", "Shelf", pathname === "/")}
-      {signedIn && link("/explore", "Explore", pathname.startsWith("/explore"))}
-      {signedIn && link("/friends", <>Friends{n > 0 && (
+      {signedIn && HAS_SOCIAL && link("/explore", "Explore", pathname.startsWith("/explore"))}
+      {signedIn && HAS_SOCIAL && link("/friends", <>Friends{n > 0 && (
         <span aria-label={`${n} waiting`} className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-shelf-mono text-[11px] no-underline"
               style={{ background: MUSTARD, color: INK }}>{n}</span>)}</>, pathname.startsWith("/friends"))}
       {link("/sources", "Add an app", pathname.startsWith("/sources"))}

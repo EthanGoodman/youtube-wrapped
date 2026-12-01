@@ -7,7 +7,7 @@ import type { Event, HistoryFile, Label, Play } from "../records";
 import { Db, type Params, type Value } from "../stats/db";
 import { localIso } from "../stats/py";
 import { GENERIC_INDEXES, GENERIC_SCHEMA, LOOKUP_INDEXES, YOUTUBE_INDEXES, YOUTUBE_SCHEMA } from "../stats/schema";
-import type { CatalogLookup } from "./catalog";
+import type { BrowserCatalog } from "./wire";
 import { compute, findPrerolls, type Raw, WATCH_CONFIG, type WatchConfig } from "./watchtime";
 
 interface Entry {
@@ -113,9 +113,9 @@ ORDER BY e.epoch, e.id`;
 
 const json = (v: unknown): string => JSON.stringify(v);
 
-const VIDEO_COLS = ["video_id", "status", "title", "channel_id", "channel_title", "published_at", "duration_raw", "duration_s", "live",
+const VIDEO_COLS = ["video_id", "status", "title", "channel_title", "published_at", "duration_s", "live",
   "was_live", "category_id", "tags", "topics", "thumb_small", "thumb_large", "view_count", "like_count", "embed_w", "embed_h"];
-const CHANNEL_COLS = ["channel_id", "status", "title", "handle", "avatar_url", "subscriber_count", "video_count", "view_count", "country",
+const CHANNEL_COLS = ["channel_id", "status", "title", "handle", "avatar_url", "subscriber_count", "video_count", "country",
   "created_at", "topics"];
 const WATCH_COLS = ["entry_id", "kind", "video_id", "channel_id", "start_epoch", "local_iso", "local_date", "year", "month", "local_hour",
   "local_minute", "local_dow", "duration_s", "est_s", "max_s", "est_method", "gap_next_s", "session_id", "bucket", "short_basis",
@@ -129,7 +129,7 @@ export interface BuildOptions {
 }
 
 /** A fresh in-memory database with everything the YouTube stats read. */
-export function buildYouTube(SQL: SqlJsStatic, history: HistoryFile, catalog: Pick<CatalogLookup, "videos" | "channels" | "categories">,
+export function buildYouTube(SQL: SqlJsStatic, history: HistoryFile, catalog: Pick<BrowserCatalog, "videos" | "channels" | "categories">,
   opts: BuildOptions = {}): Db {
   if (history.app !== "youtube") throw new Error("not a YouTube history file");
   const c = opts.config ?? WATCH_CONFIG;
@@ -150,12 +150,12 @@ export function buildYouTube(SQL: SqlJsStatic, history: HistoryFile, catalog: Pi
 
   // the catalog
   db.insertRows("videos", VIDEO_COLS,
-    Object.entries(catalog.videos).map(([id, v]) => [id, v.status, v.title, v.channel_id, v.channel_title, v.published_at,
-      v.duration_raw, v.duration_s, v.live, v.was_live, v.category_id, json(v.tags ?? []), json(v.topics ?? []),
+    Object.entries(catalog.videos).map(([id, v]) => [id, v.status, v.title, v.channel_title, v.published_at,
+      v.duration_s, v.live, v.was_live, v.category_id, json(v.tags ?? []), json(v.topics ?? []),
       v.thumb_small, v.thumb_large, v.view_count, v.like_count, v.embed_w, v.embed_h]));
   db.insertRows("channels", CHANNEL_COLS,
     Object.entries(catalog.channels).map(([id, ch]) => [id, ch.status, ch.title, ch.handle, ch.avatar_url,
-      ch.subscriber_count, ch.video_count, ch.view_count, ch.country, ch.created_at, json(ch.topics ?? [])]));
+      ch.subscriber_count, ch.video_count, ch.country, ch.created_at, json(ch.topics ?? [])]));
   db.insertRows("categories", ["category_id", "title"], Object.entries(catalog.categories).map(([id, t]) => [id, t]));
 
   db.exec(YOUTUBE_INDEXES);

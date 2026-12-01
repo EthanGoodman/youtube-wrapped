@@ -6,7 +6,7 @@
    editor: change things where they are and save from the bar at the bottom. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, PlatformSummary, TopResponse, appToken, csrfToken, detailText, fetchStats, getJson, logOut, sendJson, useHubYears, usePlatforms } from "../api";
+import { ApiError, HAS_SOCIAL, PlatformSummary, TopResponse, appToken, csrfToken, detailText, fetchStats, getJson, logOut, sendJson, useHubYears, usePlatforms } from "../api";
 import { compact, num } from "../format";
 import { HubLink } from "../platform";
 import { shelfColors } from "../themes";
@@ -819,7 +819,7 @@ export function UserMenu() {
               className="shelf-focus text-[#EDE7DC] underline underline-offset-4">@{u.username} ▾</button>
       {open && (
         <div role="menu" className="absolute right-0 top-full z-50 mt-2 min-w-[180px] border-2 py-1" style={{ background: PAPER, borderColor: MUSTARD, color: INK }}>
-          <HubLink role="menuitem" to={`/@${u.username}`} className="shelf-focus block px-4 py-2.5 text-[15px] font-bold no-underline hover:bg-[#EDE3D0]" style={{ color: INK }}>Your profile</HubLink>
+          {HAS_SOCIAL && <HubLink role="menuitem" to={`/@${u.username}`} className="shelf-focus block px-4 py-2.5 text-[15px] font-bold no-underline hover:bg-[#EDE3D0]" style={{ color: INK }}>Your profile</HubLink>}
           <HubLink role="menuitem" to="/account" className="shelf-focus block px-4 py-2.5 text-[15px] font-bold no-underline hover:bg-[#EDE3D0]" style={{ color: INK }}>Account</HubLink>
           <button role="menuitem" type="button" className="shelf-focus block w-full px-4 py-2.5 text-left text-[15px] font-bold hover:bg-[#EDE3D0]"
                   onClick={async () => { await logOut(); setOpen(false); qc.invalidateQueries({ queryKey: ["me"] }); }}>
