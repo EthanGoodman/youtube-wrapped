@@ -1,7 +1,6 @@
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
-
-const LOCAL = "http://localhost:8787";
+import { beforeAll, describe, expect, it } from "vitest";
+import { LOCAL, signIn, type SignedIn } from "./helpers";
 
 describe("api", () => {
   it("answers the health check once the database is reachable", async () => {
@@ -26,8 +25,12 @@ describe("api", () => {
 });
 
 describe("cross-site writes", () => {
+  let me: SignedIn;
+  beforeAll(async () => {
+    me = await signIn();
+  });
   const del = (headers: Record<string, string>) =>
-    exports.default.fetch(`${LOCAL}/api/history/youtube`, { method: "DELETE", headers });
+    exports.default.fetch(`${LOCAL}/api/history/youtube`, { method: "DELETE", headers: { ...me.headers, ...headers } });
 
   it("are refused when the browser says the request came from another site", async () => {
     const res = await del({ "sec-fetch-site": "cross-site" });
@@ -46,7 +49,8 @@ describe("cross-site writes", () => {
   });
 
   it("refuse cross-site reads too, except a top-level navigation", async () => {
-    const get = (headers: Record<string, string>) => exports.default.fetch(`${LOCAL}/api/history`, { headers });
+    const get = (headers: Record<string, string>) =>
+      exports.default.fetch(`${LOCAL}/api/history`, { headers: { ...me.headers, ...headers } });
     expect((await get({ "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors" })).status).toBe(403);
     expect((await get({ "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" })).status).toBe(200);
     expect((await get({ "sec-fetch-site": "same-origin" })).status).toBe(200);

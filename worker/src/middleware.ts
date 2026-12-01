@@ -2,7 +2,7 @@
 import type { MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import type { Context } from "hono";
-import { currentUser } from "./auth";
+import { checkCsrf, currentSession } from "./accounts/session";
 import { ApiError, badRequest, forbidden, unauthorized } from "./errors";
 import type { AppEnv } from "./types";
 
@@ -39,11 +39,12 @@ export const noStore: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header("cache-control", "no-store");
 };
 
-/** Routes that need someone signed in; sets c.var.userId. */
+/** Routes that need someone signed in (sets c.var.userId); their writes also need the CSRF token. */
 export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const userId = await currentUser(c.req.raw, c.env);
-  if (!userId) throw unauthorized();
-  c.set("userId", userId);
+  const found = await currentSession(c);
+  if (!found) throw unauthorized();
+  if (UNSAFE.has(c.req.method)) checkCsrf(c);
+  c.set("userId", found.user.id);
   await next();
 };
 

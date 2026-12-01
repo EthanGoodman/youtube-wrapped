@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { ApiError, notFound } from "./errors";
 import { noStore, sameOrigin } from "./middleware";
+import { account } from "./routes/account";
 import { catalog } from "./routes/catalog";
 import { history } from "./routes/history";
 import type { AppEnv } from "./types";
@@ -22,6 +23,7 @@ app.get("/health", async (c) => {
     return c.json({ ok: false }, 503);
   }
 });
+app.route("/account", account);
 app.route("/history", history);
 app.route("/catalog", catalog);
 

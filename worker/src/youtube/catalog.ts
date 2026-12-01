@@ -167,16 +167,3 @@ export async function lookup(env: Env, videoIds: string[], channelIds: string[],
   }
   return out;
 }
-
-/**
- * The daily clean-up (cron): YouTube data older than 30 days (API terms), audit rows older than
- * 90 days (privacy policy), and quota counters older than a week.
- */
-export async function dailyCleanup(env: Env, now = Date.now() / 1000): Promise<{ catalog: number; audit: number }> {
-  const [catalog, audit] = await env.DB.batch([
-    env.DB.prepare("DELETE FROM catalog WHERE app = 'youtube' AND updated_at < ?").bind(now - KEEP_SECONDS),
-    env.DB.prepare("DELETE FROM audit WHERE at < ?").bind(now - 90 * 86400),
-    env.DB.prepare("DELETE FROM api_quota WHERE day < ?").bind(quotaDay(now - 7 * 86400)),
-  ]);
-  return { catalog: catalog!.meta.changes, audit: audit!.meta.changes };
-}
