@@ -61,19 +61,34 @@ npm ci
 
 That's everything the account needs for now.
 
-## Part B: the first deploy (wait until the API is ported)
+## Part B: staging (a private copy on real Cloudflare)
 
-Deploying puts the site on a public `https://my-media-shelf.<your-subdomain>.workers.dev` address.
-Until the API is ported, its pages will load but show errors, so there's no need to deploy yet.
-When it's time:
+GitHub Actions deploys it ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) on every push to
+`main`: it runs every test, builds the site, applies the database migrations, then deploys the Worker
+`my-media-shelf-staging`. Your PC never needs Cloudflare access. Staging has its own database and bucket, and
+only you can open it (Cloudflare Access).
 
-```
-cd ../frontend && npm ci && npm run build:cloud && cd ../worker
-npx wrangler deploy
-```
+One-time setup:
 
-Check it: `https://my-media-shelf.<your-subdomain>.workers.dev/api/health` should say `{"ok":true}`.
-To take it down again: `npx wrangler delete`.
+1. **Staging database and bucket** (dashboard → Storage & Databases): a D1 database named
+   `my-media-shelf-staging` (copy its **Database ID**) and an R2 bucket named `my-media-shelf-staging`
+   (private, no public access). The ID and your workers.dev subdomain (Workers & Pages → Overview) go in
+   `[env.staging]` in [`worker/wrangler.toml`](../worker/wrangler.toml); neither is a secret.
+2. **A deploy token** (dashboard → My Profile → API Tokens → Create Token → Custom token):
+   permissions *Account · Workers Scripts · Edit*, *Account · D1 · Edit*, *Account · Workers R2 Storage · Edit*;
+   account resources: your account only; no client IP or TTL needed. Copy it once.
+3. **GitHub** → Settings → Environments → `staging` → Environment secrets:
+   `CLOUDFLARE_API_TOKEN` (the token), `CLOUDFLARE_ACCOUNT_ID` (dashboard → Workers & Pages, right side),
+   and the Worker's secrets `ACCOUNTS_KEY` (a new random one, never the local one), `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`. Environment variable `STAGING_URL`: the staging address.
+4. **Google console** → your OAuth client → Authorized redirect URIs: add
+   `https://my-media-shelf-staging.<subdomain>.workers.dev/api/account/google/callback`.
+5. After the first deploy: dashboard → Workers & Pages → `my-media-shelf-staging` → Settings →
+   Domains & Routes → workers.dev → **Enable Cloudflare Access**. Only your Cloudflare account's email can
+   open it from then on.
+
+Staging has no email (that needs your domain): sign in with Google there.
+To take staging down: dashboard → `my-media-shelf-staging` → Settings → Delete.
 
 ### Before the first deploy: accounts
 

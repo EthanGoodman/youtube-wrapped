@@ -53,3 +53,38 @@ migrations_dir = "migrations"
 [[r2_buckets]]
 binding = "FILES"
 bucket_name = "my-media-shelf"
+
+# ---------------------------------------------------------------------------------------------------
+# Staging: a private copy for checking changes on real Cloudflare before launch, deployed by
+# .github/workflows/deploy.yml. Its own database and bucket, so test data never meets real users';
+# workers.dev only, behind Cloudflare Access (only you can open it). Bindings aren't inherited from the
+# top level, so each one is listed again.
+[env.staging]
+name = "my-media-shelf-staging"
+workers_dev = true
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+SITE_URL = "https://my-media-shelf-staging.SUBDOMAIN.workers.dev"
+# no domain yet: email sign-up can't send its confirmation, so use Continue with Google on staging
+MAIL_FROM = ""
+
+[env.staging.secrets]
+required = ["ACCOUNTS_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "YOUTUBE_API_KEY"]
+
+[[env.staging.send_email]]
+name = "EMAIL"
+
+[[env.staging.durable_objects.bindings]]
+name = "LIMITER"
+class_name = "RateLimiter"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "my-media-shelf-staging"
+database_id = "STAGING_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[env.staging.r2_buckets]]
+binding = "FILES"
+bucket_name = "my-media-shelf-staging"
