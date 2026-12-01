@@ -144,4 +144,15 @@ describe("helpers", () => {
     expect(classify({ title: "Visited https://x.example" })).toBe("ad_click");
     expect(classify({ title: "Viewed a post that is no longer available" })).toBe("post");
   });
+
+  it("names an advertiser by the link's real host, not by text anywhere in the link", () => {
+    const brandOf = (url: string) => parseTakeout([{ title: `Visited ${url}`, titleUrl: url, time: "2024-01-01T00:00:00Z",
+      details: [{ name: "From Google Ads" }] }], "UTC").events[0]!.brand;
+    expect(brandOf("https://shop.example/landing?via=youtube.com")).toBe("shop.example");
+    expect(brandOf("https://youtube.com.evil.example/x")).toBe("youtube.com.evil.example");
+    expect(brandOf("https://www.youtube.com/watch?v=abc")).toBeNull();
+    expect(brandOf("https://www.google.com/url?q=https://www.brand.example/a")).toBe("brand.example");
+    expect(brandOf("https://www.google.com/search?q=Brand+Name")).toBe("Brand Name");
+    expect(brandOf("https://evil.example/google.com/search?q=x")).toBe("evil.example");
+  });
 });

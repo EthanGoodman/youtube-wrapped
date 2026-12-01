@@ -101,17 +101,34 @@ function brandHint(e: RawEntry, url: string | null): string | null {
   const first = str(subs[0]?.name);
   if (first) return cleanText(first);
   if (!url) return null;
-  if (url.includes("google.com/url")) {
+  const at = urlParts(url);
+  if (!at) return null;
+  if (onDomain(at.host, "google.com") && at.path.startsWith("/url")) {
     for (const key of ["q", "url", "adurl"]) {
       const v = queryParam(url, key);
       if (v) return host(v);
     }
-  } else if (url.includes("google.com/search")) {
+  } else if (onDomain(at.host, "google.com") && at.path.startsWith("/search")) {
     return cleanText(queryParam(url, "q"));
-  } else if (!url.includes("youtube.com")) {
+  } else if (!onDomain(at.host, "youtube.com") && at.host !== "youtu.be") {
     return host(url);
   }
   return null;
+}
+
+/** The host (lower-case, no port or login) and path of an http(s) URL, or null. */
+function urlParts(url: string): { host: string; path: string } | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? { host: u.hostname.toLowerCase(), path: u.pathname } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Is `host` this domain or one of its subdomains? (A substring check would accept evil.com/?youtube.com.) */
+function onDomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith("." + domain);
 }
 
 export function classify(e: RawEntry): Kind {
