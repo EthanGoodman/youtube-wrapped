@@ -1,6 +1,6 @@
 /* Friends, Explore and taste: what the server sends, and the calls that change who's friends with whom. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, PlatformSummary, TopResponse, getJson, sendJson } from "../api";
+import { ApiError, PlatformSummary, TopResponse, fetchStats, getJson, sendJson } from "../api";
 
 export type Relationship = "self" | "friends" | "outgoing" | "incoming" | "none";
 
@@ -75,7 +75,7 @@ export async function collectTaste(platforms: PlatformSummary[]): Promise<Record
     if (kind === "game") ids = ids.includes("allgames") ? ["allgames"] : ids;
     if (!ids.length) return;
     const lists = await Promise.all(ids.map(async (id) => {
-      const res = await getJson<TopResponse>(`/api/${path}?platform=${id}&range=all&limit=${TOP * 2}`).catch(() => null);
+      const res = await fetchStats<TopResponse>(id, path, { range: "all", limit: TOP * 2 }).catch(() => null);
       return (res?.items ?? [])
         .filter((i) => kind !== "channel" || !(i.count > 0 && (i.shorts ?? 0) >= i.count))
         .map((i) => {

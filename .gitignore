@@ -1,6 +1,6 @@
 # secrets & personal data
 .env
-data/
+/data/
 
 # local design research notes
 reports/

@@ -97,7 +97,6 @@ CREATE INDEX ix_entries_kind    ON entries(kind, epoch);
 CREATE INDEX ix_entries_video   ON entries(video_id);
 CREATE INDEX ix_entries_channel ON entries(channel_id);
 CREATE INDEX ix_entries_date    ON entries(local_date);
-CREATE INDEX ix_videos_channel ON videos(channel_id);
 `;
 
 /** Genre and tag indexes, created after the bulk insert (faster), as the Python build does. */
@@ -132,10 +131,8 @@ CREATE TABLE videos (
     video_id       TEXT PRIMARY KEY,
     status         TEXT NOT NULL,
     title          TEXT,
-    channel_id     TEXT,
     channel_title  TEXT,
     published_at   TEXT,
-    duration_raw   TEXT,
     duration_s     INTEGER,
     live           TEXT,
     was_live       INTEGER,
@@ -158,7 +155,6 @@ CREATE TABLE channels (
     avatar_url        TEXT,
     subscriber_count  INTEGER,
     video_count       INTEGER,
-    view_count        INTEGER,
     country           TEXT,
     created_at        TEXT,
     topics            TEXT

@@ -1,9 +1,11 @@
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseDuration, topicName, videoFromApi } from "../src/youtube/api";
-import { dailyCleanup, KEEP_SECONDS, lookup, quotaDay } from "../src/youtube/catalog";
+import { dailyCleanup } from "../src/cleanup";
+import { KEEP_SECONDS, lookup, quotaDay } from "../src/youtube/catalog";
+import { decodeLookup, type WireLookup } from "../../shared/src/youtube/wire";
+import { call, signIn, type SignedIn } from "./helpers";
 
-const LOCAL = "http://localhost:8787";
 const NOW = 1_795_000_000;
 
 /** A fake YouTube API: knows the ids in `known`, records every URL it's asked for. */
@@ -130,12 +132,16 @@ describe("catalog lookups", () => {
 });
 
 describe("POST /api/catalog/youtube", () => {
-  const post = (body: unknown, base = LOCAL) => exports.default.fetch(`${base}/api/catalog/youtube`, {
-    method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" },
+  let me: SignedIn;
+  beforeEach(async () => {
+    me = await signIn();
   });
+  const post = (body: unknown, who: SignedIn | null = me) => call("/api/catalog/youtube", {
+    method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" },
+  }, who ?? undefined);
 
   it("needs a signed-in user", async () => {
-    expect((await post({ videos: [] }, "https://shelf.test")).status).toBe(401);
+    expect((await post({ videos: [] }, null)).status).toBe(401);
   });
 
   it("refuses odd ids and oversized requests", async () => {
@@ -144,12 +150,16 @@ describe("POST /api/catalog/youtube", () => {
     expect((await post({ videos: "abc" })).status).toBe(400);
   });
 
-  it("answers with the lookup", async () => {
+  it("answers with the lookup, in the compact wire format", async () => {
     fakeYouTube(new Set(["v0000000000"]));
-    const res = await post({ videos: ["v0000000000"] });
+    const res = await post({ videos: ["v0000000000", "gone0000001"] });
     expect(res.status).toBe(200);
-    const body = await res.json<{ videos: Record<string, { status: string }>; pending: unknown }>();
-    expect(body.videos.v0000000000!.status).toBe("ok");
+    const wire = await res.json<WireLookup>();
+    expect(wire.v).toBe(2);
+    expect(wire.videos.gone0000001).toEqual({ s: "m" });
+    const body = decodeLookup(wire);
+    expect(body.videos.v0000000000).toMatchObject({ status: "ok", title: "Video v0000000000", duration_s: 253, category_id: "20" });
+    expect(body.categories).toEqual({ 10: "Music", 20: "Gaming" });
   });
 });
 
@@ -162,7 +172,7 @@ describe("daily clean-up", () => {
       env.DB.prepare("INSERT INTO audit (event, at) VALUES ('login', ?)").bind(NOW - 91 * 86400),
       env.DB.prepare("INSERT INTO audit (event, at) VALUES ('login', ?)").bind(NOW - 89 * 86400),
     ]);
-    expect(await dailyCleanup(env, NOW)).toEqual({ catalog: 1, audit: 1 });
+    expect(await dailyCleanup(env, NOW)).toMatchObject({ catalog: 1, audit: 1 });
     const left = await env.DB.prepare("SELECT item_id FROM catalog").all<{ item_id: string }>();
     expect(left.results.map((r) => r.item_id)).toEqual(["fresh"]);
   });

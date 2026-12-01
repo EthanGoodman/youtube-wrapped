@@ -1,6 +1,9 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** "1" in cloud builds (npm run build:cloud): stats are computed in the browser. */
-  readonly VITE_CLOUD?: string;
+  /** "worker" in the Cloudflare build (npm run build:cloud); otherwise the page talks to the Python app. */
+  readonly VITE_BACKEND?: string;
 }
+
+/** Set by vite.config.ts from VITE_BACKEND: true in the Cloudflare build. */
+declare const __ON_WORKER__: boolean;

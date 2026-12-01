@@ -9,8 +9,11 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.toml" },
         miniflare: {
-          bindings: { TEST_MIGRATIONS: migrations, ENVIRONMENT: "development", DEV_USER_ID: "dec0de00000000000000000000000001",
-            YOUTUBE_API_KEY: "fake-key-for-tests" },
+          bindings: {
+            TEST_MIGRATIONS: migrations, ENVIRONMENT: "development", SITE_URL: "http://localhost:8787",
+            MAIL_FROM: "no-reply@localhost.test", ACCOUNTS_KEY: "test".repeat(10) + "abc", YOUTUBE_API_KEY: "fake-key-for-tests",
+            GOOGLE_CLIENT_ID: "test-client.apps.example", GOOGLE_CLIENT_SECRET: "test-client-secret",
+          },
         },
       }),
     ],

@@ -75,14 +75,31 @@ npx wrangler deploy
 Check it: `https://my-media-shelf.<your-subdomain>.workers.dev/api/health` should say `{"ok":true}`.
 To take it down again: `npx wrangler delete`.
 
+### Before the first deploy: accounts
+
+Accounts need the site's own domain (for email links and the sender address) and four secrets.
+
+1. **Domain and email.** Add your domain to Cloudflare, then dashboard → **Email Service** → set up sending
+   for it. In [`worker/wrangler.toml`](../worker/wrangler.toml) fill in `SITE_URL` (e.g. `https://example.com`)
+   and `MAIL_FROM` (e.g. `no-reply@example.com`).
+2. **Secrets** (typed into the prompt; never in a file, chat or commit):
+
+   | Secret | What it is |
+   |---|---|
+   | `ACCOUNTS_KEY` | 32 random bytes, base64url: encrypts 2FA secrets. Make a new one for production, never reuse the local one |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" (the same Google client as local) |
+   | `YOUTUBE_API_KEY` | YouTube title lookups |
+
+   ```
+   npx wrangler secret put ACCOUNTS_KEY
+   ```
+3. **Google console** → APIs & Services → Credentials → your OAuth client → Authorized redirect URIs:
+   add `https://<your domain>/api/account/google/callback` (and `http://localhost:8787/api/account/google/callback`
+   for local runs).
+
 ### Later, as features move over
 
-- **Site keys** (TMDB, YouTube, Steam, Last.fm) go in as Worker secrets, typed into the prompt, never into
-  a file or chat:
-
-  ```
-  npx wrangler secret put TMDB_TOKEN
-  ```
+- **Other site keys** (TMDB, Steam, Last.fm) go in the same way: `npx wrangler secret put TMDB_TOKEN`.
 
 - **New migration files** (`worker/migrations/0004_...` and later) must reach the real database before the
   Worker that needs them is deployed. The GitHub Actions deploy will do this; until it exists, nothing
@@ -95,13 +112,16 @@ To take it down again: `npx wrangler delete`.
 ## Working locally (no account needed)
 
 ```
-cd ../frontend && npm run build:cloud && cd ../worker   # the cloud build of the site (stats computed in the browser)
-python ../scripts/worker_dev.py   # applies the migrations to a local D1, serves the site and API at http://localhost:8787
+python ../scripts/worker_dev.py   # builds the site, applies the migrations to a local D1, serves it at http://localhost:8787
 npm test        # runs the Worker tests inside the Workers runtime with a throwaway D1 and R2
 ```
 
-`scripts/worker_dev.py` is `npm run dev` plus the YouTube API key, read from your keychain and handed to Wrangler
-for that run only (never written to a file). Without it, title lookups are skipped. For frontend work,
+`scripts/worker_dev.py` is `npm run dev` plus the site's secrets (`ACCOUNTS_KEY`, the Google client, the YouTube
+key), read from your keychain and handed to Wrangler for that run only (never written to a file). After changing
+frontend code, stop it (Ctrl+C) and run it again: Wrangler reads the site's file list when it starts.
+
+Locally, account emails aren't sent: the terminal shows each one's address and subject, and a `Text:` line with
+the path of a file holding the email (open it for the confirmation or reset link). For frontend work,
 `npm run dev:cloud` in `frontend/` serves the cloud build with hot reload against that Worker.
 
 In the cloud build your browser does the work: Add an app reads the Takeout .zip in the page, only the
@@ -110,6 +130,4 @@ minimized history file is uploaded, and the stats are computed in a Web Worker a
 
 Local data lives in `worker/.wrangler/` (gitignored). Delete that folder to start fresh.
 
-Until accounts are ported, `npm run dev` signs every request to `localhost` in as a local stand-in
-user, so the history routes can be tried. The deployed Worker runs with `ENVIRONMENT = "production"`,
-where that stand-in never exists and the history routes answer 401.
+Sign up on the local site like anyone would; the confirmation link appears in the Worker's terminal.

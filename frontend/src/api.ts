@@ -1,104 +1,24 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Filters, toQuery, useFilters } from "./filters";
-import { DEFAULT_PLATFORM, PlatformInfo, registerPlatforms, usePlatformId } from "./platform";
+/**
+ * The data the pages use, in one place: the response types, and the data layer behind them (data/*):
+ *   http.ts     the server, with CSRF and one error shape
+ *   stats.ts    stats answers (in this browser on the Worker build, from the Python app otherwise)
+ *   apps.ts     the shelf and its year totals
+ *   sources.ts  Add an app
+ *   session.ts  signing in and out
+ */
+import { useMeta as useMetaOf } from "./data/stats";
+import type { PlatformInfo } from "./platform";
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
+export { BACKEND } from "./data/config";
+export { ApiError, appToken, csrfToken, detailText, getJson, sendBody, sendJson, uploadFile } from "./data/http";
+export { fetchStats, useStats } from "./data/stats";
+export { type HubYear, type PlatformSummary, useHubYears, usePlatforms } from "./data/apps";
+export { cancelSourceJob, type DataSource, deleteAllAppData, deleteSource, type Job, runSourceStep, setSyncPaused, uploadSource, useSources } from "./data/sources";
+export { deleteAccount, logIn, logOut, logOutEverywhere } from "./data/session";
+export { HAS_SOCIAL } from "./data/features";
 
-/** A server error as one readable line. FastAPI sends a string, or for a rejected form a list of
- *  {loc, msg} (which would otherwise show as "[object Object]"). */
-export function detailText(detail: unknown, fallback: string): string {
-  if (typeof detail === "string" && detail) return detail;
-  if (Array.isArray(detail) && detail.length) {
-    return detail.map((d) => {
-      const e = d as { loc?: (string | number)[]; msg?: string };
-      const where = (e.loc ?? []).filter((x) => x !== "body").join(" ");
-      return [where, e.msg].filter(Boolean).join(": ");
-    }).join("; ") || fallback;
-  }
-  return fallback;
-}
-
-/** The per-install token the server put in this page (it guards every /api call against other sites). */
-export const appToken: string = document.querySelector<HTMLMetaElement>('meta[name="wrapped-token"]')?.content ?? "";
-
-/** Cloud mode (VITE_CLOUD=1 builds, served by the Worker): stats are computed in this browser. */
-export const CLOUD = import.meta.env.VITE_CLOUD === "1";
-
-/** Answer a call in this browser (cloud mode), or undefined when the server should answer it. */
-async function fromEngine<T>(method: "GET" | "POST" | "DELETE", path: string, body?: Blob): Promise<T | undefined> {
-  if (!CLOUD) return undefined;
-  const { engineRequest, inEngine } = await import("./cloud/client");
-  if (!inEngine(method, path)) return undefined;
-  const res = await engineRequest(method, path, body);
-  if (res.status >= 400) throw new ApiError(res.status, detailText((res.body as { detail?: unknown })?.detail, "Something went wrong"));
-  return res.body as T;
-}
-
-export async function getJson<T>(path: string): Promise<T> {
-  const local = await fromEngine<T>("GET", path);
-  if (local !== undefined) return local;
-  const res = await fetch(path, { headers: { "X-Wrapped-Token": appToken } });
-  if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      detail = detailText((await res.json()).detail, detail);
-    } catch {
-      /* not JSON */
-    }
-    throw new ApiError(res.status, detail);
-  }
-  return res.json() as Promise<T>;
-}
-
-/** Fetch an API path with the current global filters applied. Keeps the previous data while refetching. */
-export function useStats<T>(path: string, extra: Record<string, string | number | undefined> = {},
-                            opts: { enabled?: boolean; filters?: Filters } = {}) {
-  const { filters: urlFilters } = useFilters();
-  const platform = usePlatformId() ?? DEFAULT_PLATFORM;
-  const f = opts.filters ?? urlFilters;
-  const url = `/api/${path}?${toQuery(f, { platform, ...extra })}`;
-  return useQuery<T, ApiError>({
-    queryKey: [url],
-    queryFn: () => getJson<T>(url),
-    placeholderData: keepPreviousData,
-    enabled: opts.enabled ?? true,
-  });
-}
-
-export function useMeta() {
-  const platform = usePlatformId() ?? DEFAULT_PLATFORM;
-  return useQuery<Meta, ApiError>({
-    queryKey: ["meta", platform],
-    queryFn: () => getJson<Meta>(`/api/meta?platform=${platform}`),
-    staleTime: 60_000,
-  });
-}
-
-export interface PlatformSummary extends PlatformInfo {
-  has_data: boolean;
-  items?: number;
-  est_s?: number;
-  first_date?: string | null;
-  last_date?: string | null;
-  /** social apps (no hours): the count the shelf shows instead, e.g. { value: 3759, unit: "likes" } */
-  headline?: { value: number; unit: string };
-}
-
-/** All platforms, with a headline for the ones that have data (the hub page). */
-export function usePlatforms() {
-  return useQuery<PlatformSummary[], ApiError>({
-    queryKey: ["platforms"],
-    queryFn: async () => {
-      const list = await getJson<PlatformSummary[]>("/api/platforms");
-      registerPlatforms(list.map((p) => p.id));
-      return list;
-    },
-  });
-}
+/** What the current app's data covers. */
+export const useMeta = () => useMetaOf<Meta>();
 
 // ------------------------------------------------------------------ types
 
@@ -220,109 +140,4 @@ export interface MonthPoint {
   long?: number;
   short?: number;
   music?: number;
-}
-
-// ------------------------------------------------------------------ data sources
-
-async function readError(res: Response): Promise<ApiError> {
-  let detail = res.statusText;
-  try {
-    detail = detailText((await res.json()).detail, detail);
-  } catch {
-    /* not JSON */
-  }
-  return new ApiError(res.status, detail);
-}
-
-/** The CSRF token the server set in a cookie (readable by this page only; other sites can send the
- *  cookie but never read it, so they can't copy it into the header). */
-export function csrfToken(): string {
-  const m = document.cookie.match(/(?:^|;\s*)(?:__Host-)?mms_csrf=([^;]+)/);
-  return m ? decodeURIComponent(m[1]) : "";
-}
-
-/** A write to the API (POST / PUT / DELETE), with the install token and the CSRF token. */
-export async function sendJson<T>(method: string, path: string, body?: unknown): Promise<T> {
-  if (method === "POST" || method === "DELETE") {
-    const local = await fromEngine<T>(method, path);
-    if (local !== undefined) return local;
-  }
-  const res = await fetch(path, {
-    method,
-    headers: { "X-Wrapped-Token": appToken, "X-CSRF-Token": csrfToken(),
-               ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!res.ok) throw await readError(res);
-  return res.json() as Promise<T>;
-}
-
-/** Stream a file to the server (XMLHttpRequest, for upload progress). */
-export async function uploadFile<T>(path: string, file: File, onProgress: (fraction: number) => void): Promise<T> {
-  // cloud mode: the file is read in this browser; only the minimized history goes to the server
-  const local = await fromEngine<T>("POST", path, file);
-  if (local !== undefined) {
-    onProgress(1);
-    return local;
-  }
-  return new Promise((resolve, reject) => {
-    const x = new XMLHttpRequest();
-    x.open("POST", path);
-    x.setRequestHeader("X-Wrapped-Token", appToken);
-    x.setRequestHeader("X-Filename", file.name.replace(/[^\x20-\x7e]/g, "_"));
-    x.setRequestHeader("Content-Type", "application/octet-stream");
-    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    x.onload = () => {
-      let body: { detail?: unknown } | undefined;
-      try {
-        body = JSON.parse(x.responseText);
-      } catch {
-        /* not JSON */
-      }
-      if (x.status >= 200 && x.status < 300) resolve(body as T);
-      else reject(new ApiError(x.status, detailText(body?.detail, x.statusText || "Upload failed")));
-    };
-    x.onerror = () => reject(new ApiError(0, "Upload failed: the server didn't answer"));
-    x.send(file);
-  });
-}
-
-export interface Job {
-  id: string;
-  platform: string;
-  step: "ingest" | "build" | "enrich" | "fetch" | "sync";
-  state: "running" | "done" | "failed" | "cancelled";
-  lines: string[];
-  error: string | null;
-  started: number;
-  ended: number | null;
-  cancelling: boolean;
-}
-
-export interface DataSource {
-  id: string;
-  name: string;
-  family: string;
-  auth: "file" | "api_key" | "cookie" | "oauth" | "extension" | "server";
-  official: boolean;
-  export_steps: string[];
-  export_wait: string;
-  folder: string;
-  secrets: { name: string; label: string; set: boolean; where: string | null }[];
-  can: { upload: boolean; fetch: boolean; enrich: boolean; sync: boolean };
-  sync: { every: number; paused: boolean; auto_paused: boolean; failures: number; last_ok: number | null;
-          last_error: string | null; next_due: number | null } | null;
-  status: { has_data: boolean; rows: number; first_date: string | null; last_date: string | null;
-            built_at: string | null; files: number };
-  job: Job | null;
-}
-
-/** Every importable platform with its status; polls every second while a job runs. */
-export function useSources() {
-  return useQuery<{ keychain: string; developer?: boolean; sources: DataSource[] }, ApiError>({
-    queryKey: ["sources"],
-    queryFn: () => getJson("/api/sources"),
-    staleTime: 0,
-    refetchInterval: (q) => (q.state.data?.sources.some((s) => s.job?.state === "running") ? 1000 : false),
-  });
 }

@@ -1,15 +1,4 @@
-const API_HEADERS = {
-  "content-type": "application/json; charset=utf-8",
-  "cache-control": "no-store",
-  "x-content-type-options": "nosniff",
-};
-
-export function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: API_HEADERS });
-}
-
-export const error = (status: number, code: string): Response => json({ error: code }, status);
-
+/** Reading request bodies safely. */
 export class TooLarge extends Error {}
 
 /** Read a gzip body, refusing it as soon as it unpacks past `maxBytes` (so a tiny "zip bomb" can't fill memory). */

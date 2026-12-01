@@ -1,8 +1,8 @@
-/* Apps you've taken off your shelf (ones you'll never add). Saved on your account when you're signed in,
-   otherwise in this browser. An app with data always shows, hidden or not. */
+/* Apps you've taken off your shelf (ones you'll never add). Saved on your account when you're signed in and the
+   server keeps profiles, otherwise in this browser. An app with data always shows, hidden or not. */
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getJson, sendJson } from "../../api";
+import { getJson, HAS_SOCIAL, sendJson } from "../../api";
 import { useMe } from "../../account/AccountPages";
 
 const KEY = "mms-hidden-apps";
@@ -22,7 +22,7 @@ function writeLocal(apps: string[]) {
 
 export function useHiddenApps() {
   const me = useMe();
-  const signedIn = !!me.data?.user;
+  const signedIn = !!me.data?.user && HAS_SOCIAL;
   const qc = useQueryClient();
   const q = useQuery<{ apps: string[] }>({ queryKey: ["hidden-apps"], queryFn: () => getJson("/api/profile/hidden-apps"), enabled: signedIn });
   const [local, setLocal] = useState<string[]>(readLocal);

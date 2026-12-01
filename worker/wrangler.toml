@@ -7,13 +7,30 @@ compatibility_date = "2026-11-01"
 workers_dev = true
 
 [vars]
-# `npm run dev` overrides this with "development" (and a local stand-in user); never set it here.
+# `npm run dev` overrides these for local runs; never point them at localhost here.
 ENVIRONMENT = "production"
+# Set both before the first deploy (they need the site's own domain): where email links point, and
+# the sender address on that domain (Cloudflare dashboard → Email Service).
+SITE_URL = ""
+MAIL_FROM = ""
 
 # Site keys: Worker secrets in production (`wrangler secret put`), never in a file. Locally,
 # `python scripts/worker_dev.py` hands them over from your keychain for that run only.
 [secrets]
-required = ["YOUTUBE_API_KEY"]
+required = ["ACCOUNTS_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "YOUTUBE_API_KEY"]
+
+# Account emails (confirm address, reset password, security notices). Locally Wrangler prints them.
+[[send_email]]
+name = "EMAIL"
+
+# Sign-in rate limits: one consistent counter per key (accounts/limits.ts).
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "RateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiter"]
 
 # Daily clean-up: YouTube API data older than 30 days (YouTube's terms), audit rows older than 90.
 [triggers]

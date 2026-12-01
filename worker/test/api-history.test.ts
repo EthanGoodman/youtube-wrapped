@@ -1,14 +1,12 @@
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SCHEMA_VERSION } from "../../shared/src/records";
-import { currentUser } from "../src/auth";
 import { historyKey, putHistory } from "../src/history";
 import { gunzipCapped, TooLarge } from "../src/http";
 import { deleteUserData } from "../src/users";
+import { call, signIn, type SignedIn } from "./helpers";
 
-const DEV = "dec0de00000000000000000000000001";
 const OTHER = "b".repeat(32);
-const LOCAL = "http://localhost:8787";
 const HASH = "c".repeat(64);
 
 function youtubeFile(extra: Record<string, unknown> = {}) {
@@ -29,31 +27,39 @@ async function gzip(text: string): Promise<ArrayBuffer> {
   return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
 }
 
-async function put(app: string, body: unknown, headers: Record<string, string> = {}, base = LOCAL) {
-  return exports.default.fetch(`${base}/api/history/${app}`, {
+let me: SignedIn;
+let DEV: string;
+
+async function put(app: string, body: unknown, headers: Record<string, string> = {}, who: SignedIn | null = me) {
+  return call(`/api/history/${app}`, {
     method: "PUT", body: await gzip(JSON.stringify(body)), headers: { "content-type": "application/gzip", ...headers },
-  });
+  }, who ?? undefined);
 }
 
 beforeEach(async () => {
   const { objects } = await env.FILES.list();
   if (objects.length) await env.FILES.delete(objects.map((o) => o.key));
   await env.DB.prepare("DELETE FROM users").run();
+  me = await signIn();
+  DEV = me.userId;
 });
 
 describe("who can use /api/history", () => {
-  it("nobody on the deployed site until accounts exist", async () => {
-    const res = await put("youtube", youtubeFile(), {}, "https://my-media-shelf.example.workers.dev");
-    expect(res.status).toBe(401);
+  it("only someone signed in", async () => {
+    expect((await put("youtube", youtubeFile(), {}, null)).status).toBe(401);
+    expect((await call("/api/history")).status).toBe(401);
+  });
+
+  it("and their writes need the CSRF token", async () => {
+    expect((await put("youtube", youtubeFile(), { "x-csrf-token": "something else" })).status).toBe(403);
     expect(await env.FILES.head(historyKey(DEV, "youtube"))).toBeNull();
   });
 
-  it("the dev stand-in only in development AND on localhost", async () => {
-    const local = new Request(`${LOCAL}/api/history`);
-    expect(await currentUser(local, env)).toBe(DEV);
-    expect(await currentUser(local, { ...env, ENVIRONMENT: "production" })).toBeNull();
-    expect(await currentUser(local, { ...env, DEV_USER_ID: undefined })).toBeNull();
-    expect(await currentUser(new Request("https://shelf.test/api/history"), env)).toBeNull();
+  it("each person sees only their own files", async () => {
+    await put("youtube", youtubeFile());
+    const other = await signIn();
+    expect((await call("/api/history/youtube", {}, other)).status).toBe(404);
+    expect(await (await call("/api/history", {}, other)).json()).toEqual({});
   });
 });
 
@@ -68,7 +74,7 @@ describe("uploading history", () => {
 
   it("gives it back exactly", async () => {
     await put("youtube", youtubeFile());
-    const res = await exports.default.fetch(`${LOCAL}/api/history/youtube`);
+    const res = await call("/api/history/youtube", {}, me);
     expect(res.headers.get("content-type")).toBe("application/gzip");
     expect(JSON.parse(await gunzipCapped(res.body!, 1e6))).toEqual(youtubeFile());
   });
@@ -88,13 +94,13 @@ describe("uploading history", () => {
 
   it("refuses unknown apps, plain JSON, broken gzip and bad hashes", async () => {
     expect((await put("myspace", youtubeFile())).status).toBe(404);
-    const plain = await exports.default.fetch(`${LOCAL}/api/history/youtube`, {
+    const plain = await call("/api/history/youtube", {
       method: "PUT", body: JSON.stringify(youtubeFile()), headers: { "content-type": "application/json" },
-    });
+    }, me);
     expect(plain.status).toBe(415);
-    const broken = await exports.default.fetch(`${LOCAL}/api/history/youtube`, {
+    const broken = await call("/api/history/youtube", {
       method: "PUT", body: "not gzip at all", headers: { "content-type": "application/gzip" },
-    });
+    }, me);
     expect(broken.status).toBe(400);
     expect((await put("youtube", youtubeFile(), { "x-file-sha256": "nope" })).status).toBe(400);
   });
@@ -105,20 +111,45 @@ describe("uploading history", () => {
   });
 });
 
+describe("the list of stored apps", () => {
+  it("shows each app's latest import, only to its owner", async () => {
+    await put("youtube", youtubeFile());
+    await put("youtube", youtubeFile());
+    const list = await (await call("/api/apps", {}, me)).json() as { app: string; rows: number }[];
+    expect(list).toEqual([expect.objectContaining({ app: "youtube", rows: 2 })]);
+    expect(await (await call("/api/apps", {}, await signIn())).json()).toEqual([]);
+    expect((await call("/api/apps")).status).toBe(401);
+  });
+
+  it("drops an app once its history is deleted", async () => {
+    await put("youtube", youtubeFile());
+    await call("/api/history/youtube", { method: "DELETE" }, me);
+    expect(await (await call("/api/apps", {}, me)).json()).toEqual([]);
+  });
+});
+
 describe("deleting and downloading", () => {
   it("deletes one app's file, its imports and its summaries", async () => {
     await put("youtube", youtubeFile());
     await env.DB.prepare("INSERT INTO summaries VALUES (?, 'youtube', 'lifetime', '{}', 0)").bind(DEV).run();
-    const res = await exports.default.fetch(`${LOCAL}/api/history/youtube`, { method: "DELETE" });
+    const res = await call("/api/history/youtube", { method: "DELETE" }, me);
     expect(await res.json()).toEqual({ deleted: 1 });
     expect(await env.FILES.head(historyKey(DEV, "youtube"))).toBeNull();
     expect(await env.DB.prepare("SELECT count(*) AS n FROM imports").first("n")).toBe(0);
     expect(await env.DB.prepare("SELECT count(*) AS n FROM summaries").first("n")).toBe(0);
   });
 
+  it("deletes every app's data at once, and keeps the account", async () => {
+    await put("youtube", youtubeFile());
+    const res = await call("/api/history", { method: "DELETE" }, me);
+    expect(await res.json()).toEqual({ deleted: 1 });
+    expect(await (await call("/api/apps", {}, me)).json()).toEqual([]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE id = ?").bind(DEV).first("n")).toBe(1);
+  });
+
   it("downloads everything that's stored", async () => {
     await put("youtube", youtubeFile());
-    const res = await exports.default.fetch(`${LOCAL}/api/history`);
+    const res = await call("/api/history", {}, me);
     expect(await res.json()).toEqual({ youtube: youtubeFile() });
   });
 });
@@ -126,6 +157,8 @@ describe("deleting and downloading", () => {
 describe("deleting an account", () => {
   it("removes history files, the profile picture and every row, and nobody else's", async () => {
     const now = 1_795_000_000;
+    await env.DB.prepare("DELETE FROM users").run();
+    DEV = "a".repeat(32);
     for (const id of [DEV, OTHER]) {
       await env.DB.prepare(
         "INSERT INTO users (id, email, username, password_hash, created_at, password_changed_at) VALUES (?, ?, ?, '!', ?, ?)",
