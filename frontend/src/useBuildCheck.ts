@@ -12,6 +12,27 @@ function currentBuild(): string | null {
   return s ? new URL(s.src, location.href).pathname : null;  // null in dev (Vite serves /src/main.tsx)
 }
 
+/** Reload once for this build (a broken deploy can't cause a reload loop). False if this tab already tried. */
+export function reloadForNewBuild(reason: string): boolean {
+  const key = `reloaded-for:${reason}`;
+  try {
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, "1");
+  } catch { /* storage blocked: still reload once */ }
+  location.reload();
+  return true;
+}
+
+/**
+ * A deploy replaces the site's files, so a tab still running the previous build can ask for a piece that no
+ * longer exists. Vite reports that as `vite:preloadError`; the fix is to load the new build.
+ */
+export function reloadWhenFilesAreGone(): void {
+  window.addEventListener("vite:preloadError", (event) => {
+    if (reloadForNewBuild(`missing:${currentBuild() ?? "dev"}`)) event.preventDefault();
+  });
+}
+
 export function useBuildCheck() {
   useEffect(() => {
     const mine = currentBuild();
@@ -22,13 +43,7 @@ export function useBuildCheck() {
         const r = await fetch("/api/build", { cache: "no-store" });
         const { build } = (await r.json()) as { build: string | null };
         if (stopped || !build || build === mine) return;
-        // one reload per new build, so a broken deploy can't cause a reload loop
-        const key = `reloaded-for:${build}`;
-        try {
-          if (sessionStorage.getItem(key)) return;
-          sessionStorage.setItem(key, "1");
-        } catch { /* storage blocked: still reload once */ }
-        location.reload();
+        reloadForNewBuild(build);
       } catch { /* server down: try again later */ }
     };
     const onVisible = () => document.visibilityState === "visible" && check();
