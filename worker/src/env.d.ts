@@ -18,6 +18,8 @@ declare namespace Cloudflare {
     /** Secrets for "Continue with Google" (optional: the button hides without them). */
     GOOGLE_CLIENT_ID?: string;
     GOOGLE_CLIENT_SECRET?: string;
+    /** Secret: Steam Web API key, for linked Steam libraries. Never sent to browsers. */
+    STEAM_API_KEY?: string;
     /** Secret: Last.fm API key, for music genres. */
     LASTFM_API_KEY?: string;
     /** Secret: TMDB API Read Access Token, for show and movie lookups. */

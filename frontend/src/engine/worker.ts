@@ -12,6 +12,7 @@ import { BROWSER_APPS, DROPPED_CAPABILITIES } from "../../../shared/src/browser-
 import PLATFORMS from "../../../shared/src/generated/platforms.json";
 import { HistoryFile } from "../../../shared/src/records";
 import { StatsApi } from "../../../shared/src/stats/api";
+import { dataBounds, UNDATED_TABLE } from "../../../shared/src/stats/common";
 import { Db } from "../../../shared/src/stats/db";
 import { todayIn } from "../../../shared/src/stats/py";
 import { ZipRejected } from "../../../shared/src/zip";
@@ -113,8 +114,18 @@ async function headline(app: string): Promise<Headline> {
   if (!db) return { has_data: false, items: 0, est_s: 0, first_date: null, last_date: null, built_at: null };
   const [n, est, first, last] = db.one("SELECT COUNT(*), SUM(CASE WHEN is_background = 1 THEN 0 ELSE est_s END), "
     + "MIN(local_date), MAX(local_date) FROM watches") ?? [];
-  return { has_data: Boolean(n), items: Number(n ?? 0), est_s: Number(est ?? 0), first_date: (first as string) ?? null,
-    last_date: (last as string) ?? null, built_at: db.getMeta("built_at") };
+  let items = Number(n ?? 0);
+  let secs = Number(est ?? 0);
+  let span: [string | null, string | null] = [(first as string) ?? null, (last as string) ?? null];
+  if (db.hasTable(UNDATED_TABLE)) {
+    // games: lifetime hours count even when no day can be given; "since" is the first real day of play
+    const [un, unS] = db.one(`SELECT COUNT(*), SUM(est_s) FROM ${UNDATED_TABLE}`) ?? [];
+    items += Number(un ?? 0);
+    secs += Number(unS ?? 0);
+    const bounds = dataBounds(db);
+    if (bounds) span = bounds;
+  }
+  return { has_data: Boolean(items), items, est_s: secs, first_date: span[0], last_date: span[1], built_at: db.getMeta("built_at") };
 }
 
 /** Hours per year across apps (background audio counts as zero, as on each app's overview). */
@@ -153,7 +164,9 @@ function ask(question: Question): Promise<string> {
 async function runImport(app: string, files: File[]): Promise<void> {
   try {
     const key = await cacheKey(app);
-    const { history, sourceSha } = await engineApp(app).read(files, { key, timeZone, step, ask });
+    const engine = engineApp(app);
+    if (!engine.read) throw new ApiError(400, `${descriptor(app).name} is read through its sign-in, not a file.`, "not_a_file");
+    const { history, sourceSha } = await engine.read(files, { key, timeZone, step, ask });
     step("Saving to your account");
     const gz = await pipe(new TextEncoder().encode(JSON.stringify(history)), new CompressionStream("gzip"));
     await sendBody("PUT", `/api/history/${app}`, gz as BodyInit, "application/gzip", { "X-File-SHA256": sourceSha });
@@ -162,24 +175,45 @@ async function runImport(app: string, files: File[]): Promise<void> {
     await rebuilt;
     job = { ...job!, state: "done", ended: Date.now() / 1000 };
   } catch (e) {
-    const cancelled = e instanceof Cancelled;
-    job = { ...job!, state: cancelled ? "cancelled" : "failed", ended: Date.now() / 1000, question: null,
-      error: cancelled ? null
-        : e instanceof ZipRejected || e instanceof ApiError ? e.message
-        : e instanceof TypeError ? "Couldn't reach the server. Check your connection, then add the file again: it carries on where it stopped."
-        : "Something went wrong reading this file." };
-    if (!cancelled && !(e instanceof ZipRejected || e instanceof ApiError)) console.error(e);
+    finishFailed(e);
   }
 }
 
-function startImport(app: string, files: File[]): ImportJob {
+function finishFailed(e: unknown): void {
+  const cancelled = e instanceof Cancelled;
+  job = { ...job!, state: cancelled ? "cancelled" : "failed", ended: Date.now() / 1000, question: null,
+    error: cancelled ? null
+      : e instanceof ZipRejected || e instanceof ApiError ? e.message
+      : e instanceof TypeError ? "Couldn't reach the server. Check your connection, then try again: it carries on where it stopped."
+      : "Something went wrong reading this file." };
+  if (!cancelled && !(e instanceof ZipRejected || e instanceof ApiError)) console.error(e);
+}
+
+function startJob(app: string, kind: ImportJob["step"], run: () => Promise<void>): ImportJob {
   engineApp(app);
   if (job?.state === "running") throw new ApiError(409, "An import is already running.", "busy");
   cancelRequested = false;
-  job = { id: String(Date.now()), app, state: "running", lines: [], error: null, started: Date.now() / 1000, ended: null,
+  job = { id: String(Date.now()), app, step: kind, state: "running", lines: [], error: null, started: Date.now() / 1000, ended: null,
     cancelling: false, question: null };
-  void runImport(app, files);
+  void run();
   return job;
+}
+
+const startImport = (app: string, files: File[]) => startJob(app, "ingest", () => runImport(app, files));
+
+/** The server checks the person's library (their history is updated there), then the stats are rebuilt. */
+async function runSync(app: string): Promise<void> {
+  try {
+    const engine = engineApp(app);
+    if (!engine.sync) throw new ApiError(400, `${descriptor(app).name} is read from a file.`, "not_signed_in");
+    await engine.sync({ key: await cacheKey(app), timeZone, step, ask });
+    step("Working out your stats");
+    loaded.delete(app);
+    await load(app);
+    job = { ...job!, state: "done", ended: Date.now() / 1000 };
+  } catch (e) {
+    finishFailed(e);
+  }
 }
 
 function answer(value: string): ImportJob | null {
@@ -209,6 +243,7 @@ async function handle(req: EngineRequest): Promise<unknown> {
     case "hub_years": return hubYears(req.apps);
     case "import": return startImport(req.app, req.files);
     case "answer": return answer(req.value);
+    case "sync": return startJob(req.app, "sync", () => runSync(req.app));
     case "job": return job;
     case "cancel":
       cancelRequested = true;

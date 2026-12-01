@@ -11,10 +11,11 @@ import * as evolution from "./evolution";
 import * as overview from "./overview";
 import * as patterns from "./patterns";
 import * as records from "./records";
+import * as games from "./games";
 import * as music from "./music";
 import * as shows from "./shows";
 import * as tops from "./tops";
-import { musicWrapped, netflixWrapped, type Personalities, wrapped } from "./wrapped";
+import { gamesWrapped, musicWrapped, netflixWrapped, type Personalities, wrapped } from "./wrapped";
 import { WATCH_CONFIG } from "../youtube/watchtime";
 
 export interface StatsContext {
@@ -101,7 +102,9 @@ const ROUTES: [RegExp, Handler][] = [
       today: ctx.today,
       first_date: bounds?.[0] ?? null,
       last_date: bounds?.[1] ?? null,
-      years: db.tuples("SELECT DISTINCT year FROM watches").map(([y]) => y as number).sort((a, b) => a - b),
+      // games: the years with real activity (achievement unlocks too), not only tracked play
+      years: [...new Set([...db.tuples("SELECT DISTINCT year FROM watches").map(([y]) => y as number),
+        ...(db.getMeta("activity_years") ?? "").split(",").filter((y) => /^\d+$/.test(y)).map(Number)])].sort((a, b) => a - b),
       watches: q("SELECT COUNT(*) FROM watches"),
       platform: ctx.platform,
       enriched: q("SELECT COUNT(*) FROM items WHERE status='ok'") > 0,
@@ -184,6 +187,27 @@ const ROUTES: [RegExp, Handler][] = [
     const [r, f] = parse(ctx, q);
     return { range: r.toDict(), ...music.records(ctx.db, r, f) };
   }],
+  [/^\/api\/games\/achievements$/, (ctx, q) => {
+    requireFamily(ctx, "games");
+    const [r] = parse(ctx, q);
+    return { range: r.toDict(), ...games.achievementsSummary(ctx.db, r, ctx.timeZone) };
+  }],
+  [/^\/api\/games\/game\/([^/]+)$/, (ctx, _q, m) => {
+    requireFamily(ctx, "games");
+    return orNotFound(games.gameAchievements(ctx.db, decodeURIComponent(m[1]!), ctx.timeZone), "game");
+  }],
+  [/^\/api\/games\/activity$/, (ctx, q) => {
+    requireFamily(ctx, "games");
+    const [r] = parse(ctx, q);
+    return { range: r.toDict(), ...games.activity(ctx.db, r, ctx.timeZone) };
+  }],
+  [/^\/api\/games\/timeline$/, (ctx) => { requireFamily(ctx, "games"); return games.timeline(ctx.db, ctx.timeZone); }],
+  [/^\/api\/games\/years$/, (ctx) => { requireFamily(ctx, "games"); return games.years(ctx.db, ctx.timeZone); }],
+  [/^\/api\/games\/records$/, (ctx, q) => {
+    requireFamily(ctx, "games");
+    const [r] = parse(ctx, q);
+    return { range: r.toDict(), ...games.records(ctx.db, ctx.timeZone, r.label === "All time" ? null : r) };
+  }],
   [/^\/api\/category\/([^/]+)$/, (ctx, q, m) => {
     const [r, f] = parse(ctx, q);
     return orNotFound(details.category(ctx.db, decodeURIComponent(m[1]!), r, f), "category");
@@ -201,6 +225,10 @@ const ROUTES: [RegExp, Handler][] = [
     const y = yearParam(m[1]!);
     const [, f] = parse(ctx, q);
     const mode = q.get("mode") ?? "all";
+    if (ctx.platform.family === "games") {
+      if (!["all", "videos", "shorts"].includes(mode)) throw new StatsError(400, "mode must be one of all, videos, shorts");
+      return { ...gamesWrapped(ctx.db, y, ctx.personalities ?? {}, ctx.timeZone), platform: String(ctx.platform.id) };
+    }
     if (ctx.platform.family === "music") {
       if (!["all", "videos", "shorts"].includes(mode)) throw new StatsError(400, "mode must be one of all, videos, shorts");
       return { ...musicWrapped(ctx.db, y, f, ctx.personalities ?? {}, ctx.today), platform: String(ctx.platform.id) };

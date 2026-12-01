@@ -21,7 +21,7 @@ export const CSRF_HEADER = "x-csrf-token";
 const secure = (c: Context<AppEnv>) => new URL(c.req.url).protocol === "https:";
 export const cookieNames = (c: Context<AppEnv>) => {
   const prefix = secure(c) ? "__Host-" : "";
-  return { session: `${prefix}mms_session`, csrf: `${prefix}mms_csrf`, google: `${prefix}mms_google` };
+  return { session: `${prefix}mms_session`, csrf: `${prefix}mms_csrf`, google: `${prefix}mms_google`, steam: `${secure(c) ? "__Secure-" : ""}mms_steam` };
 };
 
 /** Coarse device label for the "Your devices" list ("Chrome · Windows"), instead of keeping the user agent. */

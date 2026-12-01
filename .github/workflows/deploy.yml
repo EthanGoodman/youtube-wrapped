@@ -4,7 +4,7 @@ name: Deploy
 # What runs: every test, the cloud build of the site, then the database migrations, then the Worker.
 # Credentials live only in the "staging" GitHub environment (Settings → Environments → staging):
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token limited to Workers Scripts, D1 and R2 (edit)
-#   ACCOUNTS_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, LASTFM_API_KEY, TMDB_TOKEN, YOUTUBE_API_KEY   the Worker's own secrets
+#   ACCOUNTS_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, LASTFM_API_KEY, STEAM_API_KEY, TMDB_TOKEN, YOUTUBE_API_KEY   the Worker's own secrets
 # See docs/DEPLOY.md.
 
 on:
@@ -70,6 +70,7 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          STEAM_API_KEY: ${{ secrets.STEAM_API_KEY }}
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
@@ -78,7 +79,7 @@ jobs:
           secrets_file="$RUNNER_TEMP/worker-secrets.json"
           trap 'rm -f "$secrets_file"' EXIT
           node -e '
-            const names = ["ACCOUNTS_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "LASTFM_API_KEY", "TMDB_TOKEN", "YOUTUBE_API_KEY"];
+            const names = ["ACCOUNTS_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "LASTFM_API_KEY", "STEAM_API_KEY", "TMDB_TOKEN", "YOUTUBE_API_KEY"];
             const missing = names.filter((n) => !process.env[n]);
             if (missing.length) { console.error("Missing secrets in the staging environment: " + missing.join(", ")); process.exit(1); }
             require("fs").writeFileSync(process.argv[1], JSON.stringify(Object.fromEntries(names.map((n) => [n, process.env[n]]))));

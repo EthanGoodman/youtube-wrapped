@@ -2,6 +2,7 @@
 import { type Db, num } from "./db";
 import { Filters, Range, StatsError, timeExpr, where } from "./common";
 import * as evolution from "./evolution";
+import * as games from "./games";
 import * as music from "./music";
 import * as overview from "./overview";
 import * as patterns from "./patterns";
@@ -317,5 +318,42 @@ export function musicWrapped(db: Db, year: number, f: Filters, personalities: Pe
     metrics,
     // in the first year of data every artist is new: that personality would always win
     personality: pickPersonality(metrics, personalities, year <= first ? new Set(["new_artist_share"]) : new Set()),
+  };
+}
+
+// ------------------------------------------------------------------ games (Steam, Epic, PlayStation)
+
+export const GAMES_METRICS = ["top_game_share", "games_count", "new_game_share", "achievements", "rare_achievements",
+  "weekend_share", "night_share", "active_days"] as const;
+
+/** Playing habits for the games personalities, from the year's achievement unlocks. Shares are 0..1. */
+export function gamesMetrics(y: ReturnType<typeof games.wrappedYear>): Record<string, number> {
+  const n = y.unlocks;
+  if (!n) return Object.fromEntries(GAMES_METRICS.map((m) => [m, 0]));
+  const counts = Object.values(y.counts);
+  return {
+    top_game_share: Math.max(...counts) / n, games_count: counts.length,
+    new_game_share: y.new.reduce((s, k) => s + (y.counts[k] ?? 0), 0) / n, achievements: n,
+    rare_achievements: y.rarities.filter((p) => p !== null && p < 10).length,
+    weekend_share: y.unlock_times.filter((t) => t.dow >= 5).length / n, night_share: y.unlock_times.filter((t) => t.hour < 5).length / n,
+    active_days: y.active_days,
+  };
+}
+
+/** The games Wrapped story, all of it real: the year's unlocks and, for days the server tracked, hours played. */
+export function gamesWrapped(db: Db, year: number, personalities: Personalities, tz: string) {
+  const r = new Range(ymd(year, 1, 1), ymd(year, 12, 31), String(year));
+  const y = games.wrappedYear(db, r, tz);
+  if (!y.unlocks && !y.tracked) return { kind: "games", year, mode: "all", empty: true };
+  const metrics = gamesMetrics(y);
+  const years = (db.getMeta("activity_years") ?? "").split(",").filter((v) => /^\d+$/.test(v)).map(Number);
+  const first = years.length ? Math.min(...years) : year;
+  const { counts: _c, new: _n, unlock_times: _t, rarities: _r, ...story } = y;
+  return {
+    kind: "games", year, mode: "all", empty: false,
+    tracked_since: db.getMeta("tracked_since"),
+    ...story,
+    metrics,
+    personality: pickPersonality(metrics, personalities, year <= first ? new Set(["new_game_share"]) : new Set()),
   };
 }
