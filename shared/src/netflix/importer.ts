@@ -4,7 +4,27 @@
  * names, devices and countries never leave the browser.
  */
 import { type HistoryFile, type Label, type Play, SCHEMA_VERSION } from "../records";
+import { isZip, readFromZip, ZipRejected } from "../zip";
 import type { View } from "./parser";
+
+/** The full export's viewing history, inside Netflix's .zip (CONTENT_INTERACTION/ViewingActivity.csv). */
+export const VIEWING_ACTIVITY = "ViewingActivity.csv";
+const MAX_CSV = 256 * 1024 * 1024;
+
+/** Each file's text: ViewingActivity.csv out of the full export's .zip, or a .csv as it is. */
+export async function readNetflixFiles(files: Blob[]): Promise<string[]> {
+  if (!files.length) throw new ZipRejected("Choose a Netflix file to add.");
+  const decoder = new TextDecoder();
+  return Promise.all(files.map(async (f) => {
+    if (await isZip(f)) {
+      const data = await readFromZip(f, VIEWING_ACTIVITY);
+      if (!data) throw new ZipRejected(`This .zip has no ${VIEWING_ACTIVITY}. Use the .zip from Netflix's "Download your personal information".`);
+      return decoder.decode(data);
+    }
+    if (f.size > MAX_CSV) throw new ZipRejected("This file is too big to be a Netflix viewing history; is it the right one?");
+    return decoder.decode(await f.arrayBuffer());
+  }));
+}
 
 /** A title's id: a short hash of exactly what Netflix wrote (titles have no id of their own; slugs can collide). */
 export async function titleId(title: string): Promise<string> {

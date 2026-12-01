@@ -8,6 +8,8 @@ export interface Guide {
   steps: string[];
   /** the file to drop here */
   file?: string;
+  /** several files can be added together (e.g. one viewing history per account) */
+  multiple?: boolean;
   /** one or two things that commonly go wrong (never how long things take) */
   notes?: string[];
   /** the service's official "request your data" page, for apps read another way for now */
@@ -44,7 +46,8 @@ export const GUIDES: Record<string, Guide> = {
       "Download the .zip from the link in Netflix's next email.",
       "Drop it here. If there's more than one profile, pick yours.",
     ],
-    file: "the .zip, or ViewingActivity.csv",
+    file: "the .zip, or one or more viewing history .csv files",
+    multiple: true,
   },
   prime_video: {
     link: { href: "https://www.amazon.com/hz/privacy-central/data-requests/preview.html", label: "Request your Amazon data" },

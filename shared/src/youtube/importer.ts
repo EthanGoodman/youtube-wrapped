@@ -4,6 +4,7 @@
  * file that is stored for them.
  */
 import { type HistoryFile, SCHEMA_VERSION } from "../records";
+import { defaultSleep, withRetry } from "../retry";
 import { isZip, readFromZip, ZipRejected } from "../zip";
 import { trimLabels } from "./catalog";
 import type { BrowserCatalog, WireLookup } from "./wire";
@@ -65,15 +66,6 @@ export interface LookupOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** A network error, "too many requests" or a server-side failure: worth trying again shortly. */
-export function isTemporary(e: unknown): boolean {
-  const status = (e as { status?: unknown } | null)?.status;
-  if (typeof status === "number") return status === 0 || status === 408 || status === 429 || status >= 500;
-  return e instanceof TypeError;   // fetch's own network failures
-}
-
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /**
  * Look everything up, CATALOG_BATCH ids at a time, a few requests at once; the answers merged, in wire form.
  * A request that fails temporarily is tried again (1 s, 2 s, 4 s … apart); if one still fails, the lookup stops
@@ -91,16 +83,7 @@ export async function lookupAll(ids: { videos: string[]; channels: string[] }, p
   let failed: unknown = null;
   const total = ids.videos.length + ids.channels.length;
 
-  async function ask(b: { videos: string[]; channels: string[] }): Promise<WireLookup> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await post(b);
-      } catch (e) {
-        if (attempt >= attempts || !isTemporary(e) || failed) throw e;
-        await sleep(1000 * 2 ** (attempt - 1) * (0.75 + Math.random() / 2));
-      }
-    }
-  }
+  const ask = (b: { videos: string[]; channels: string[] }) => withRetry(() => post(b), { attempts, sleep, stop: () => failed !== null });
 
   const worker = async () => {
     while (next < batches.length && !failed) {
