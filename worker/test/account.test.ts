@@ -3,44 +3,10 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { codeAt, STEP } from "../src/accounts/totp";
 import { dailyCleanup } from "../src/cleanup";
-import { LOCAL, resetLimits } from "./helpers";
-import { exports } from "cloudflare:workers";
+import { Browser, resetLimits } from "./helpers";
 
 const PASSWORD = "correct horse battery staple";
 const sent: { to: string; subject: string; text: string }[] = [];
-
-/** A browser: keeps cookies, sends the CSRF token like the frontend does. */
-let visitors = 0;
-
-class Browser {
-  jar = new Map<string, string>();
-  /** Each browser is a different visitor (its own address, as Cloudflare reports it). */
-  readonly ip = `198.51.100.${++visitors % 250}`;
-  constructor(readonly base = LOCAL) {}
-
-  async req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
-    const h: Record<string, string> = { "cf-connecting-ip": this.ip, ...headers };
-    if (this.jar.size) h.cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join("; ");
-    const csrf = this.jar.get("mms_csrf") ?? this.jar.get("__Host-mms_csrf");
-    if (csrf && !("x-csrf-token" in h)) h["x-csrf-token"] = csrf;
-    if (body !== undefined) h["content-type"] = "application/json";
-    const res = await exports.default.fetch(`${this.base}${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body),
-      redirect: "manual" });
-    for (const line of res.headers.getSetCookie()) {
-      const [pair, ...attrs] = line.split(";");
-      const [name, value] = pair!.split("=") as [string, string];
-      if (attrs.some((a) => /max-age=0/i.test(a)) || value === "") this.jar.delete(name.trim());
-      else this.jar.set(name.trim(), value);
-    }
-    return res;
-  }
-  get = (path: string) => this.req("GET", path);
-  post = (path: string, body: unknown = {}) => this.req("POST", path, body);
-  async ready(): Promise<this> {
-    await this.get("/api/account/me");
-    return this;
-  }
-}
 
 function lastLink(kind: "verify" | "reset"): string {
   for (let i = sent.length - 1; i >= 0; i--) {

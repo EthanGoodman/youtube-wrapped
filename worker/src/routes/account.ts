@@ -1,6 +1,6 @@
 /**
  * /api/account — sign up, confirm email, log in (password + 2FA), sessions, password reset and change,
- * 2FA setup, delete account. Port of the Python app's accounts/api.py, same behaviour:
+ * 2FA setup, delete account, Continue with Google. Port of the Python app's accounts/api.py, same behaviour:
  * - No account enumeration: login fails with one message whatever was wrong; forgot-password and resend
  *   answer the same either way; signing up with a taken email answers like a new signup and emails the real
  *   owner instead; unknown accounts still spend the time of a password check.
@@ -8,10 +8,11 @@
  * - Every write needs the CSRF token; sensitive changes need the password typed in the last 15 minutes.
  */
 import { type Context, Hono } from "hono";
-import { getCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { AccountStore, has2fa, type Session, type User } from "../accounts/store";
 import { Keys, newToken, tokenHash } from "../accounts/crypto";
+import * as google from "../accounts/google";
 import { limits } from "../accounts/limits";
 import { emails, send } from "../accounts/mail";
 import { checkNewPassword, hashPassword, needsRehash, PasswordRejected, verifyPassword } from "../accounts/passwords";
@@ -127,7 +128,7 @@ export const account = new Hono<AppEnv>()
   .get("/me", async (c) => {
     const found = await currentSession(c);
     ensureCsrf(c);
-    return c.json({ user: found ? await userView(c, found.user) : null, google_available: Boolean(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET) });
+    return c.json({ user: found ? await userView(c, found.user) : null, google_available: google.configured(c.env) });
   })
 
   .post("/signup", async (c) => {
@@ -396,4 +397,89 @@ export const account = new Hono<AppEnv>()
     await deleteUserData(c.env, user.id);
     clearSessionCookies(c);
     return c.json({ detail: "Your account is deleted." });
+  })
+
+  // -- Continue with Google -----------------------------------------------------------------------
+  .get("/google/start", async (c) => {
+    // start on the site's own address, so the cookie lives where Google sends the browser back
+    const site = new URL(c.env.SITE_URL);
+    const link = c.req.query("link") === "1";
+    if (new URL(c.req.url).origin !== site.origin) return c.redirect(`${site.origin}/api/account/google/start${link ? "?link=1" : ""}`, 303);
+    let linkUser: string | null = null;
+    if (link) {
+      const { session, user } = await signedIn(c);
+      needsRecentLogin(session);
+      linkUser = user.id;
+    }
+    await limits.hit(c.env, "login_ip", clientIp(c));
+    if (!google.configured(c.env)) throw new ApiError(404, "google_off", "Google sign-in isn't set up on this server.");
+    const { url, cookie } = await google.start(c.env, await keys(c), linkUser);
+    setCookie(c, cookieNames(c).google, cookie, { path: "/", maxAge: google.STATE_TTL_S, httpOnly: true,
+      secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax" });
+    return c.redirect(url, 303);
+  })
+
+  .get("/google/callback", async (c) => {
+    const back = (where: string, message?: string) => {
+      deleteCookie(c, cookieNames(c).google, { path: "/", secure: new URL(c.req.url).protocol === "https:" });
+      return c.redirect(where + (message ? `?msg=${encodeURIComponent(message)}` : ""), 303);
+    };
+    let result: { identity: google.Identity; linkUser: string | null };
+    try {
+      result = await google.finish(c.env, await keys(c), c.req.query("code"), c.req.query("state"), getCookie(c, cookieNames(c).google));
+    } catch (e) {
+      if (e instanceof google.GoogleError) return back("/login", e.message);
+      throw e;
+    }
+    const { identity, linkUser } = result;
+    const s = store(c);
+    const owner = await s.identityUser("google", identity.sub);
+    if (linkUser) {                                                      // connecting Google from settings
+      if (owner && owner !== linkUser) return back("/account", "That Google account is already connected to another account.");
+      if (!owner) {
+        await s.linkIdentity("google", identity.sub, linkUser);
+        const user = await s.user(linkUser);
+        if (user) {
+          await s.audit(user.id, "google_linked", where(c));
+          send(c, emails.notice(c.env, user, "A Google account was connected"));
+        }
+      }
+      return back("/account", "Google is connected.");
+    }
+    let user = owner ? await s.user(owner) : null;
+    if (!user) {
+      if (await s.userByLogin(identity.email)) {
+        // never attach to an existing account by email alone: that would let whoever controls a matching
+        // Google address into someone else's account
+        return back("/login", "There's already an account with that email. Log in with your password, then connect Google in your account settings.");
+      }
+      user = await s.createUser(identity.email, await freeUsername(s, identity.email), "", false);
+      await s.markVerified(user.id);
+      await s.linkIdentity("google", identity.sub, user.id);
+      await s.audit(user.id, "signup:google", where(c));
+    }
+    await startSession(c, user, "google");                               // a new session counts as a fresh sign-in
+    return back(user.username_chosen ? "/" : "/welcome");                 // new Google accounts pick a username first
+  })
+
+  .post("/google/unlink", async (c) => {
+    const { session, user } = await writer(c);
+    needsRecentLogin(session);
+    if (!user.password_hash) throw new ApiError(409, "needs_password", "Add a password first, or you'd have no way to sign in.");
+    const s = store(c);
+    if (!await s.unlinkIdentity("google", user.id)) throw new ApiError(404, "not_connected", "Google isn't connected.");
+    await s.audit(user.id, "google_unlinked", where(c));
+    send(c, emails.notice(c.env, user, "Google was disconnected"));
+    return c.json({ detail: "Google is disconnected." });
   });
+
+/** A starting username for a Google sign-up (they can change it): the email's name, cleaned. */
+async function freeUsername(s: AccountStore, email: string): Promise<string> {
+  let base = email.split("@")[0]!.toLowerCase().replace(/[^a-z0-9_.]/g, "").replace(/^[._]+|[._]+$/g, "").slice(0, 20) || "reader";
+  if (base.length < 3) base = (base + "reader").slice(0, 20);
+  for (let i = 0; i < 1000; i++) {
+    const name = i === 0 ? base : `${base}${i}`;
+    if (!RESERVED.has(name) && USERNAME.test(name) && !name.includes("..") && !(await s.taken("", name)).username) return name;
+  }
+  return `user${newToken().slice(0, 8).toLowerCase().replace(/[^a-z0-9]/g, "0")}`;
+}
