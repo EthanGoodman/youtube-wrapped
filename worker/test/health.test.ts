@@ -1,6 +1,8 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
+const LOCAL = "http://localhost:8787";
+
 describe("api", () => {
   it("answers the health check once the database is reachable", async () => {
     const res = await exports.default.fetch("https://shelf.test/api/health");
@@ -9,9 +11,44 @@ describe("api", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("gives unknown API routes a JSON 404, not the site", async () => {
+  it("gives unknown API routes a JSON 404 in the one error shape", async () => {
     const res = await exports.default.fetch("https://shelf.test/api/nope");
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: "not_found" });
+    expect(await res.json()).toEqual({ error: "not_found", detail: "Not found." });
+  });
+
+  it("sends the standard security headers", async () => {
+    const res = await exports.default.fetch("https://shelf.test/api/health");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(res.headers.get("strict-transport-security")).toContain("max-age=");
+  });
+});
+
+describe("cross-site writes", () => {
+  const del = (headers: Record<string, string>) =>
+    exports.default.fetch(`${LOCAL}/api/history/youtube`, { method: "DELETE", headers });
+
+  it("are refused when the browser says the request came from another site", async () => {
+    const res = await del({ "sec-fetch-site": "cross-site" });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "cross_site" });
+    expect((await del({ "sec-fetch-site": "same-site" })).status).toBe(403);
+  });
+
+  it("are refused when the Origin is another site", async () => {
+    expect((await del({ origin: "https://evil.example" })).status).toBe(403);
+  });
+
+  it("go through from the site itself, and from non-browser clients", async () => {
+    expect((await del({ "sec-fetch-site": "same-origin", origin: LOCAL })).status).toBe(200);
+    expect((await del({})).status).toBe(200);
+  });
+
+  it("refuse cross-site reads too, except a top-level navigation", async () => {
+    const get = (headers: Record<string, string>) => exports.default.fetch(`${LOCAL}/api/history`, { headers });
+    expect((await get({ "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors" })).status).toBe(403);
+    expect((await get({ "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" })).status).toBe(200);
+    expect((await get({ "sec-fetch-site": "same-origin" })).status).toBe(200);
   });
 });

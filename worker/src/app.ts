@@ -1,0 +1,39 @@
+/**
+ * The HTTP app. Only /api/* reaches it (wrangler.toml [assets] run_worker_first); everything else is the
+ * built site, served by Cloudflare straight from the assets.
+ */
+import { Hono } from "hono";
+import { secureHeaders } from "hono/secure-headers";
+import { ApiError, notFound } from "./errors";
+import { noStore, sameOrigin } from "./middleware";
+import { catalog } from "./routes/catalog";
+import { history } from "./routes/history";
+import type { AppEnv } from "./types";
+
+export const app = new Hono<AppEnv>().basePath("/api");
+
+app.use(secureHeaders(), noStore, sameOrigin);
+
+app.get("/health", async (c) => {
+  try {
+    await c.env.DB.prepare("SELECT 1").first();
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false }, 503);
+  }
+});
+app.route("/history", history);
+app.route("/catalog", catalog);
+
+app.notFound(() => {
+  throw notFound();
+});
+
+app.onError((err, c) => {
+  if (err instanceof ApiError) {
+    for (const [k, v] of Object.entries(err.headers)) c.header(k, v);
+    return c.json({ error: err.code, detail: err.detail }, err.status);
+  }
+  console.error("unhandled error", err instanceof Error ? err.name : "unknown");  // never the message: it may hold data
+  return c.json({ error: "server_error", detail: "Something went wrong on our side. Try again." }, 500);
+});
