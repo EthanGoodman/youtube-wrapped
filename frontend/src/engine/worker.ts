@@ -79,13 +79,31 @@ async function catalogFor(key: string, ids: Ids, onStep: (line: string) => void)
   const need = missing(store, ids);
   const count = need.videos.length + need.channels.length;
   if (count || !Object.keys(store.categories).length) {
-    if (count) onStep(`Looking up ${num(need.videos.length)} videos and ${num(need.channels.length)} channels`);
-    const answer = await lookupAll(need, postCatalog, (done, total) => {
-      if (done === total || done % 5000 < 500) onStep(`Looked up ${num(done)} of ${num(total)}`);
-    });
-    store = merge(store, answer, Date.now());
+    const already = ids.videos.length + ids.channels.length - count;
+    if (count) onStep(`Looking up ${num(need.videos.length)} videos and ${num(need.channels.length)} channels`
+      + (already ? ` (${num(already)} already looked up)` : ""));
+    // each answer is kept as it arrives (saved every few thousand), so a lookup that stops part-way
+    // carries on from there next time instead of starting over
+    let unsaved = 0;
+    try {
+      await lookupAll(need, postCatalog, {
+        onProgress: (done, total) => {
+          if (done === total || done % 5000 < 500) onStep(`Looked up ${num(done)} of ${num(total)}`);
+        },
+        onAnswer: async (answer) => {
+          store = merge(store, answer, Date.now());
+          if ((unsaved += Object.keys(answer.videos).length + Object.keys(answer.channels).length) >= 5000) {
+            unsaved = 0;
+            await catalogPut(key, store);
+          }
+        },
+      });
+    } finally {
+      await catalogPut(key, store);
+    }
+  } else {
+    await catalogPut(key, store);   // pruned
   }
-  await catalogPut(key, store);
   return view(store, ids);
 }
 
@@ -98,7 +116,7 @@ async function refreshCatalog(app: string): Promise<void> {
   const store = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());
   const due = dueForRefresh(store, { videos: Object.keys(store.videos), channels: Object.keys(store.channels) }, Date.now());
   if (!due.videos.length && !due.channels.length) return;
-  const answer = await lookupAll(due, postCatalog);
+  const answer = await lookupAll(due, postCatalog, { parallel: 2 });   // gently: it's background work
   const latest = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());   // an import may have added to it meanwhile
   await catalogPut(key, merge(latest, answer, Date.now()));
 }
@@ -202,7 +220,10 @@ async function runImport(app: string, file: File): Promise<void> {
   } catch (e) {
     const cancelled = e instanceof Cancelled;
     job = { ...job!, state: cancelled ? "cancelled" : "failed", ended: Date.now() / 1000,
-      error: cancelled ? null : e instanceof ZipRejected || e instanceof ApiError ? e.message : "Something went wrong reading this file." };
+      error: cancelled ? null
+        : e instanceof ZipRejected || e instanceof ApiError ? e.message
+        : e instanceof TypeError ? "Couldn't reach the server. Check your connection, then add the file again: it carries on where it stopped."
+        : "Something went wrong reading this file." };
     if (!cancelled && !(e instanceof ZipRejected || e instanceof ApiError)) console.error(e);
   }
 }

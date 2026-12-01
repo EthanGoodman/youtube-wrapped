@@ -46,17 +46,24 @@ function headers(extra: Record<string, string> = {}): Record<string, string> {
   return { ...(appToken ? { "X-Wrapped-Token": appToken } : {}), ...extra };
 }
 
+/** What to say when the server's answer has no message of its own (e.g. a gateway's error page). */
+export function fallbackMessage(status: number): string {
+  if (status === 429) return "The server is busy. Try again in a minute.";
+  if (status >= 500) return `The server didn't manage that (error ${status}). Try again in a minute.`;
+  return `That didn't work (error ${status}).`;
+}
+
 export async function readError(res: Response): Promise<ApiError> {
-  let detail = res.statusText;
+  let detail = "";
   let code: string | undefined;
   try {
     const body = await res.json() as { detail?: unknown; error?: unknown };
-    detail = detailText(body.detail, detail);
+    detail = detailText(body.detail, "");
     code = typeof body.error === "string" ? body.error : undefined;
   } catch {
-    /* not JSON */
+    /* not JSON: an error page from somewhere between here and the app */
   }
-  return new ApiError(res.status, detail, code);
+  return new ApiError(res.status, detail || fallbackMessage(res.status), code);
 }
 
 export async function getJson<T>(path: string): Promise<T> {

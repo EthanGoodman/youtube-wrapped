@@ -47,7 +47,9 @@ async function workerPlatforms(qc: QueryClient): Promise<PlatformSummary[]> {
     const base = { ...p, implemented: here, issue: here ? null : p.issue,
       capabilities: p.capabilities.filter((c) => !DROPPED_CAPABILITIES.includes(c)), has_data: false } as PlatformSummary;
     if (!here || !stored.has(p.id)) return base;
-    return { ...base, ...await ask<Omit<PlatformSummary, keyof PlatformInfo>>({ kind: "headline", app: p.id }) };
+    // stored means it's on the shelf; the hours come from the stats, which may still be building (or failing to)
+    const numbers = await ask<Omit<PlatformSummary, keyof PlatformInfo>>({ kind: "headline", app: p.id }).catch(() => null);
+    return { ...base, has_data: true, ...numbers };
   }));
 }
 

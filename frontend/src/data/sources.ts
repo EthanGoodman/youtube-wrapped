@@ -52,6 +52,8 @@ const engine = () => import("../engine/client");
 const asJob = (j: ImportJob): Job => ({ id: j.id, platform: j.app, step: "ingest", state: j.state, lines: j.lines, error: j.error,
   started: j.started, ended: j.ended, cancelling: j.cancelling });
 
+const stamp = (epoch: number | undefined) => (epoch === undefined ? null : new Date(epoch * 1000).toISOString());
+
 /** On the Worker: the apps this browser can import, with what's stored and any import in progress. */
 async function workerSources(qc: QueryClient): Promise<Sources> {
   const { ask } = await engine();
@@ -59,12 +61,13 @@ async function workerSources(qc: QueryClient): Promise<Sources> {
   const has = new Map(stored.map((a) => [a.app, a]));
   const sources = await Promise.all(BROWSER_APPS.map(async (id): Promise<DataSource> => {
     const p = PLATFORMS.find((x) => x.id === id)!;
-    const h = has.has(id) && job?.state !== "running" ? await ask<Headline>({ kind: "headline", app: id }) : null;
+    // dates come from the stats, which may still be building (or failing to): the page works without them
+    const h = has.has(id) && job?.state !== "running" ? await ask<Headline>({ kind: "headline", app: id }).catch(() => null) : null;
     return {
       id, name: p.name, family: p.family, auth: "file", official: true, export_steps: p.export_steps, export_wait: p.export_wait,
       folder: "", secrets: [], can: { upload: true, fetch: false, enrich: false, sync: false }, sync: null,
-      status: { has_data: Boolean(h?.has_data), rows: has.get(id)?.rows ?? 0, first_date: h?.first_date ?? null,
-        last_date: h?.last_date ?? null, built_at: h?.built_at ?? null, files: 0 },
+      status: { has_data: has.has(id), rows: has.get(id)?.rows ?? 0, first_date: h?.first_date ?? null,
+        last_date: h?.last_date ?? null, built_at: h?.built_at ?? stamp(has.get(id)?.imported_at), files: 0 },
       job: job?.app === id ? asJob(job) : null,
     };
   }));

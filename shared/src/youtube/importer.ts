@@ -54,9 +54,33 @@ export function catalogIds(h: HistoryFile): { videos: string[]; channels: string
 
 export type CatalogPost = (body: { videos: string[]; channels: string[] }) => Promise<WireLookup>;
 
-/** Look everything up, CATALOG_BATCH ids at a time, a few requests at once; the answers merged, in wire form. */
-export async function lookupAll(ids: { videos: string[]; channels: string[] }, post: CatalogPost,
-  onProgress: (done: number, total: number) => void = () => {}, parallel = 4): Promise<WireLookup> {
+export interface LookupOptions {
+  onProgress?: (done: number, total: number) => void;
+  /** Each answer as it arrives (so a long lookup that fails part-way keeps what it already got). */
+  onAnswer?: (answer: WireLookup) => void | Promise<void>;
+  parallel?: number;
+  /** Tries per request before giving up; only temporary failures (network, 429, 5xx) are tried again. */
+  attempts?: number;
+  /** Waiting between tries (replaced in tests). */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** A network error, "too many requests" or a server-side failure: worth trying again shortly. */
+export function isTemporary(e: unknown): boolean {
+  const status = (e as { status?: unknown } | null)?.status;
+  if (typeof status === "number") return status === 0 || status === 408 || status === 429 || status >= 500;
+  return e instanceof TypeError;   // fetch's own network failures
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Look everything up, CATALOG_BATCH ids at a time, a few requests at once; the answers merged, in wire form.
+ * A request that fails temporarily is tried again (1 s, 2 s, 4 s … apart); if one still fails, the lookup stops
+ * and throws, having handed every answer it got to `onAnswer`.
+ */
+export async function lookupAll(ids: { videos: string[]; channels: string[] }, post: CatalogPost, opts: LookupOptions = {}): Promise<WireLookup> {
+  const { onProgress = () => {}, onAnswer, parallel = 4, attempts = 5, sleep = defaultSleep } = opts;
   const batches: { videos: string[]; channels: string[] }[] = [];
   for (let i = 0; i < ids.videos.length; i += CATALOG_BATCH) batches.push({ videos: ids.videos.slice(i, i + CATALOG_BATCH), channels: [] });
   for (let i = 0; i < ids.channels.length; i += CATALOG_BATCH) batches.push({ videos: [], channels: ids.channels.slice(i, i + CATALOG_BATCH) });
@@ -64,21 +88,42 @@ export async function lookupAll(ids: { videos: string[]; channels: string[] }, p
   const out: WireLookup = { v: 2, videos: {}, channels: {}, categories: {}, pending: { videos: [], channels: [] } };
   let next = 0;
   let done = 0;
+  let failed: unknown = null;
   const total = ids.videos.length + ids.channels.length;
+
+  async function ask(b: { videos: string[]; channels: string[] }): Promise<WireLookup> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await post(b);
+      } catch (e) {
+        if (attempt >= attempts || !isTemporary(e) || failed) throw e;
+        await sleep(1000 * 2 ** (attempt - 1) * (0.75 + Math.random() / 2));
+      }
+    }
+  }
+
   const worker = async () => {
-    while (next < batches.length) {
+    while (next < batches.length && !failed) {
       const b = batches[next++]!;
-      const r = await post(b);
+      let r: WireLookup;
+      try {
+        r = await ask(b);
+      } catch (e) {
+        failed ??= e;
+        return;
+      }
       Object.assign(out.videos, r.videos);
       Object.assign(out.channels, r.channels);
       Object.assign(out.categories, r.categories);
       out.pending.videos.push(...r.pending.videos);
       out.pending.channels.push(...r.pending.channels);
+      await onAnswer?.(r);
       done += b.videos.length + b.channels.length;
       onProgress(done, total);
     }
   };
   await Promise.all(Array.from({ length: Math.min(parallel, batches.length) }, worker));
+  if (failed) throw failed;
   return out;
 }
 

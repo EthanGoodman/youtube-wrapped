@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { HistoryFile } from "../src/records";
-import { CATALOG_BATCH, catalogIds, historyFile, lookupAll, parseJson, readWatchHistory, storedFile } from "../src/youtube/importer";
+import { CATALOG_BATCH, catalogIds, historyFile, isTemporary, lookupAll, parseJson, readWatchHistory, storedFile } from "../src/youtube/importer";
 import { parseTakeout } from "../src/youtube/takeout";
 import { listZip, readFromZip, ZipRejected } from "../src/zip";
 
@@ -114,5 +114,46 @@ describe("from Takeout to the stored file", () => {
     expect(out.labels.ns5dln3dlr8!.title).toBeNull();
     expect(out.labels.ns5dln3dlr8!.creator).toBe("W2S");
     expect(HistoryFile.safeParse(out).success).toBe(true);
+  });
+
+  describe("when the server stumbles", () => {
+    const ok = (b: { videos: string[] }) => ({ v: 2 as const, videos: Object.fromEntries(b.videos.map((v) => [v, {}])), channels: {},
+      categories: {}, pending: { videos: [], channels: [] } });
+    const fail = (status: number) => Object.assign(new Error("nope"), { status });
+    const noWait = { sleep: async () => {} };
+
+    it("tries a request again after a temporary failure, and finishes", async () => {
+      let calls = 0;
+      const res = await lookupAll({ videos: ["a", "b"], channels: [] }, async (b) => {
+        if (++calls < 3) throw fail(503);
+        return ok(b);
+      }, noWait);
+      expect(Object.keys(res.videos)).toEqual(["a", "b"]);
+      expect(calls).toBe(3);
+    });
+
+    it("doesn't try again when the request itself is wrong", async () => {
+      let calls = 0;
+      await expect(lookupAll({ videos: ["a"], channels: [] }, async () => {
+        calls++;
+        throw fail(401);
+      }, noWait)).rejects.toMatchObject({ status: 401 });
+      expect(calls).toBe(1);
+    });
+
+    it("hands over every answer it got before giving up", async () => {
+      const videos = Array.from({ length: CATALOG_BATCH * 3 }, (_, i) => `v${i}`);
+      const kept: string[] = [];
+      await expect(lookupAll({ videos, channels: [] }, async (b) => {
+        if (b.videos[0] === `v${CATALOG_BATCH * 2}`) throw fail(500);
+        return ok(b);
+      }, { ...noWait, parallel: 1, attempts: 2, onAnswer: (a) => { kept.push(...Object.keys(a.videos)); } })).rejects.toMatchObject({ status: 500 });
+      expect(kept).toHaveLength(CATALOG_BATCH * 2);
+    });
+
+    it("counts network failures, busy and server errors as temporary", () => {
+      expect([new TypeError("Failed to fetch"), fail(0), fail(429), fail(502), fail(503)].every(isTemporary)).toBe(true);
+      expect([fail(400), fail(401), fail(404), fail(422), new Error("bug")].some(isTemporary)).toBe(false);
+    });
   });
 });
