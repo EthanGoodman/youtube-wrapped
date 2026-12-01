@@ -111,6 +111,23 @@ describe("uploading history", () => {
   });
 });
 
+describe("the list of stored apps", () => {
+  it("shows each app's latest import, only to its owner", async () => {
+    await put("youtube", youtubeFile());
+    await put("youtube", youtubeFile());
+    const list = await (await call("/api/apps", {}, me)).json() as { app: string; rows: number }[];
+    expect(list).toEqual([expect.objectContaining({ app: "youtube", rows: 2 })]);
+    expect(await (await call("/api/apps", {}, await signIn())).json()).toEqual([]);
+    expect((await call("/api/apps")).status).toBe(401);
+  });
+
+  it("drops an app once its history is deleted", async () => {
+    await put("youtube", youtubeFile());
+    await call("/api/history/youtube", { method: "DELETE" }, me);
+    expect(await (await call("/api/apps", {}, me)).json()).toEqual([]);
+  });
+});
+
 describe("deleting and downloading", () => {
   it("deletes one app's file, its imports and its summaries", async () => {
     await put("youtube", youtubeFile());

@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError, getJson, sendJson } from "../api";
+import { ApiError, deleteAccount, getJson, logIn, logOut, logOutEverywhere, sendJson } from "../api";
 import { HubLink } from "../platform";
 import { MainNav } from "../social/parts";
 
@@ -187,7 +187,7 @@ export function LoginPage() {
     e.preventDefault();
     a.setMsg(null);
     try {
-      await sendJson("POST", "/api/account/login", {
+      await logIn({
         login: f.login, password: f.password,
         code: twoFactor && !useRecovery ? f.code : undefined, recovery_code: twoFactor && useRecovery ? f.recovery_code : undefined,
       });
@@ -414,7 +414,7 @@ export function AccountPage() {
               {u.google && <p className="m-0 mt-2 font-shelf-mono text-[12px] uppercase" style={{ color: SOFT }}>Signed in with Google</p>}
               <div className="mt-5 flex flex-wrap gap-2">
                 <HubLink to={`/@${u.username}`} className="shelf-focus inline-flex h-11 items-center px-5 text-[15px] font-bold no-underline" style={{ background: INK, color: PAPER }}>Your profile</HubLink>
-                <Btn onClick={async () => { await sendJson("POST", "/api/account/logout"); await refresh(); navigate("/"); }}>Log out</Btn>
+                <Btn onClick={async () => { await logOut(); await refresh(); navigate("/"); }}>Log out</Btn>
               </div>
             </Paper>
           )}
@@ -627,7 +627,7 @@ function DevicesCard({ onDone }: { onDone: () => void }) {
         ))}
       </ul>
       <div className="mt-4">
-        <Btn onClick={() => a.run(() => sendJson("POST", "/api/account/logout-everywhere"), () => { onDone(); })}>Sign out everywhere</Btn>
+        <Btn onClick={() => a.run(() => logOutEverywhere(), () => { onDone(); })}>Sign out everywhere</Btn>
       </div>
       <Note text={a.msg?.text ?? null} error={a.msg?.error} />
     </Paper>
@@ -693,7 +693,7 @@ function DeleteCard({ u, onDone }: { u: Me; onDone: () => void }) {
         <form className="mt-4 max-w-xl" onSubmit={async (e) => {
           e.preventDefault();
           try {
-            await sendJson("POST", "/api/account/delete", { password: f.password, code: f.code || undefined });
+            await deleteAccount({ password: f.password, code: f.code || undefined });
             onDone();
           } catch (err) {
             if (needsReauth(err)) setReauth(true);

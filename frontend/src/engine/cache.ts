@@ -1,6 +1,7 @@
 /**
  * The built stats database, kept in this browser (IndexedDB) so the next visit opens in a moment instead of
- * rebuilding. Keyed by app; stale when the stored history changes (sha) or after 30 days (the catalog's limit).
+ * rebuilding. Keyed by "<user id>:<app>"; stale when the stored history changes (sha) or after 30 days (the
+ * catalog's limit); cleared on sign-out.
  * Everything here is the person's own data on their own device.
  */
 const DB_NAME = "my-media-shelf";
@@ -38,8 +39,8 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
   }
 }
 
-export const cacheGet = (app: string) => run<CachedDb>("readonly", (s) => s.get(app));
-export const cachePut = (app: string, v: CachedDb) => run<void>("readwrite", (s) => s.put(v, app));
-export const cacheDelete = (app: string) => run<void>("readwrite", (s) => s.delete(app));
+export const cacheGet = (key: string) => run<CachedDb>("readonly", (s) => s.get(key));
+export const cachePut = (key: string, v: CachedDb) => run<void>("readwrite", (s) => s.put(v, key));
+export const cacheDelete = (key: string) => run<void>("readwrite", (s) => s.delete(key));
 /** Forget everything (sign-out, account deletion). */
 export const cacheClear = () => run<void>("readwrite", (s) => s.clear());

@@ -7,6 +7,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { ApiError, notFound } from "./errors";
 import { noStore, sameOrigin } from "./middleware";
 import { account } from "./routes/account";
+import { apps } from "./routes/apps";
 import { catalog } from "./routes/catalog";
 import { history } from "./routes/history";
 import type { AppEnv } from "./types";
@@ -24,6 +25,7 @@ app.get("/health", async (c) => {
   }
 });
 app.route("/account", account);
+app.route("/apps", apps);
 app.route("/history", history);
 app.route("/catalog", catalog);
 

@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { ApiError, DataSource, Job, PlatformSummary, sendJson, uploadFile, usePlatforms, useSources } from "../api";
+import { ApiError, cancelSourceJob, DataSource, deleteSource, Job, PlatformSummary, runSourceStep, sendJson, setSyncPaused, uploadSource,
+  usePlatforms, useSources } from "../api";
 import { compact, date, num } from "../format";
 import { HubLink } from "../platform";
 import { MainNav } from "../social/parts";
@@ -215,12 +216,12 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
   const upload = (file: File) => act(async () => {
     setProgress(0);
     try {
-      await uploadFile(`/api/sources/${s.id}/upload`, file, setProgress);
+      await uploadSource(s.id, file, setProgress);
     } finally {
       setProgress(null);
     }
   });
-  const run = (step: Job["step"]) => act(() => sendJson("POST", `/api/sources/${s.id}/run/${step}`));
+  const run = (step: Job["step"]) => act(() => runSourceStep(s.id, step));
 
   return (
     <article id={`card-${s.id}`} aria-label={`Add ${s.name}`} className="mt-8 border-2" style={{ background: PAPER, color: INK, borderColor: INK }}>
@@ -264,14 +265,14 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
               action={`Delete ${s.name} data`}
               onCancel={() => setConfirm(false)}
               onConfirm={() => act(async () => {
-                await sendJson("DELETE", `/api/sources/${s.id}`);
+                await deleteSource(s.id);
                 setConfirm(false);
                 qc.invalidateQueries();
               })}
             />
           )}
           {error && <p role="alert" className="m-0 border-2 p-3 text-[15px]" style={{ borderColor: RED, color: RED }}>{error}</p>}
-          {s.job && <JobPanel job={s.job} onCancel={() => act(() => sendJson("POST", `/api/sources/${s.id}/cancel`))} />}
+          {s.job && <JobPanel job={s.job} onCancel={() => act(() => cancelSourceJob(s.id))} />}
         </div>
       </div>
     </article>
@@ -393,7 +394,7 @@ function DropZone({ disabled, progress, onFile, file }: { disabled: boolean; pro
 function SyncLine({ s, busy, developer, onChange, onRun }: { s: DataSource; busy: boolean; developer: boolean; onChange: () => void; onRun: () => void }) {
   const sync = s.sync!;
   const toggle = async () => {
-    await sendJson("POST", `/api/sources/${s.id}/sync/${sync.paused || sync.auto_paused ? "resume" : "pause"}`);
+    await setSyncPaused(s.id, !(sync.paused || sync.auto_paused));
     onChange();
   };
   const stopped = sync.paused || sync.auto_paused;

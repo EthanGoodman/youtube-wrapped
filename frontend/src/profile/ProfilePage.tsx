@@ -6,7 +6,7 @@
    editor: change things where they are and save from the bar at the bottom. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, PlatformSummary, TopResponse, appToken, csrfToken, detailText, getJson, sendJson, usePlatforms } from "../api";
+import { ApiError, PlatformSummary, TopResponse, appToken, csrfToken, detailText, fetchStats, getJson, logOut, sendJson, useHubYears, usePlatforms } from "../api";
 import { compact, num } from "../format";
 import { HubLink } from "../platform";
 import { shelfColors } from "../themes";
@@ -136,7 +136,7 @@ const draftOf = (p: Profile): Draft => ({
 function OwnProfile({ p }: { p: Profile }) {
   const qc = useQueryClient();
   const platforms = usePlatforms().data ?? [];
-  const yearsQ = useQuery<{ year: number; est_s: number; by_platform: Record<string, number> }[]>({ queryKey: ["hub-years"], queryFn: () => getJson("/api/hub/years") });
+  const yearsQ = useHubYears();
   const mine = platforms.filter((x) => x.has_data && x.shelf !== false);
   const [d, setD] = useState<Draft>(() => draftOf(p));
   const [saved, setSaved] = useState<Draft>(() => draftOf(p));
@@ -570,7 +570,7 @@ function PickModal({ kind, sources, onPick, onClose }: { kind: Kind; sources: st
     queryKey: ["fav-candidates", kind, sources.join(",")],
     queryFn: async () => {
       const lists = await Promise.all(sources.map(async (id) => {
-        const res = await getJson<TopResponse>(`/api/${info.path}?platform=${id}&range=all&limit=${SEARCH_ALL}`);
+        const res = await fetchStats<TopResponse>(id, info.path, { range: "all", limit: SEARCH_ALL });
         // channels: skip ones you only ever watched Shorts from
         const items = kind === "channel" ? res.items.filter((i) => !(i.count > 0 && (i.shorts ?? 0) >= i.count)) : res.items;
         return items.map((i) => {
@@ -822,7 +822,7 @@ export function UserMenu() {
           <HubLink role="menuitem" to={`/@${u.username}`} className="shelf-focus block px-4 py-2.5 text-[15px] font-bold no-underline hover:bg-[#EDE3D0]" style={{ color: INK }}>Your profile</HubLink>
           <HubLink role="menuitem" to="/account" className="shelf-focus block px-4 py-2.5 text-[15px] font-bold no-underline hover:bg-[#EDE3D0]" style={{ color: INK }}>Account</HubLink>
           <button role="menuitem" type="button" className="shelf-focus block w-full px-4 py-2.5 text-left text-[15px] font-bold hover:bg-[#EDE3D0]"
-                  onClick={async () => { await sendJson("POST", "/api/account/logout"); setOpen(false); qc.invalidateQueries({ queryKey: ["me"] }); }}>
+                  onClick={async () => { await logOut(); setOpen(false); qc.invalidateQueries({ queryKey: ["me"] }); }}>
             Log out
           </button>
         </div>

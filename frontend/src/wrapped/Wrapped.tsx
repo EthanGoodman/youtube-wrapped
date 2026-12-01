@@ -11,7 +11,7 @@ import { AnimatePresence, MotionGlobalConfig, motion } from "framer-motion";
 import { Download, Loader2, Pause, Play, Share2, X } from "lucide-react";
 import { toPng } from "html-to-image";
 import { useQuery } from "@tanstack/react-query";
-import { getJson, useMeta } from "../api";
+import { fetchStats, useMeta } from "../api";
 import { num } from "../format";
 import { CARDS, CARD_H, CARD_W, CardDef } from "./cards";
 import { SHOWS_CARDS } from "./showsCards";
@@ -155,7 +155,7 @@ function Story({ year, mode, setMode }: { year: number; mode: WrappedMode; setMo
   const platform = usePlatformId() ?? DEFAULT_PLATFORM;
   const q = useQuery<AnyWrapped>({
     queryKey: ["wrapped", platform, year, mode],
-    queryFn: () => getJson(`/api/wrapped/${year}?mode=${mode}&platform=${platform}`),
+    queryFn: () => fetchStats(platform, `wrapped/${year}`, { mode }),
   });
   if (q.error) return <Fullscreen><p>Couldn't load your {year}: {(q.error as Error).message}</p></Fullscreen>;
   if (!q.data) return <Fullscreen><Loader2 className="animate-spin" size={32} /></Fullscreen>;
