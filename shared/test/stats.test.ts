@@ -37,6 +37,8 @@ describe("Python behaviour the stats rely on", () => {
     expect([0.5, 1.5, 2.5, -0.5, 2.675].map((x) => pyRound(x))).toEqual([0, 2, 2, -0, 3]);
     expect(pyRound(1.005, 2)).toBe(1);
     expect(pyRound(0.125, 2)).toBe(0.12);
+    expect([pyRound(1.775, 2), pyRound(2.675, 2), pyRound(0.375, 2)]).toEqual([1.77, 2.67, 0.38]);   // Python: just-below values aren't ties
+    expect([fixed(1.775, 2), fixed(2.675, 2), fixed(0.375, 2)]).toEqual(["1.77", "2.67", "0.38"]);
   });
 
   it("formats like f-strings", () => {

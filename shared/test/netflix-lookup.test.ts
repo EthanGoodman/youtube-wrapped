@@ -1,5 +1,6 @@
 /** Reading Netflix's files in the browser, and looking the titles up on TMDB through the Worker in batches. */
 import { describe, expect, it } from "vitest";
+import { viewsOf } from "../src/netflix/build";
 import { historyFile, readNetflixFiles } from "../src/netflix/importer";
 import { batches, lookupTmdb, tmdbRequest } from "../src/netflix/lookup";
 import { parseFiles } from "../src/netflix/parser";
@@ -40,7 +41,7 @@ describe("reading Netflix's files", () => {
 describe("what to look up", () => {
   it("asks for shows, movies and one-off titles, never the unknown show", async () => {
     const h = await historyFile(parseFiles([QUICK], "America/New_York").views);
-    const req = tmdbRequest(h);
+    const req = tmdbRequest(viewsOf(h));
     expect(req.shows).toEqual(["Peaky Blinders"]);
     expect(req.movies).toEqual(["Don't Look Up"]);
     expect(req.unknown).toEqual(["Spider-Man: Into the Spider-Verse"]);

@@ -4,20 +4,16 @@
  * each show and movie, looked up through the server's shared catalog.
  */
 import PERSONALITIES from "../../../../shared/src/generated/personalities-netflix.json";
-import { buildNetflix } from "../../../../shared/src/netflix/build";
+import { buildNetflix, viewsOf } from "../../../../shared/src/netflix/build";
 import { historyFile, readNetflixFiles } from "../../../../shared/src/netflix/importer";
-import { lookupTmdb, tmdbRequest } from "../../../../shared/src/netflix/lookup";
 import { NetflixFileError, parseFiles, profilesIn } from "../../../../shared/src/netflix/parser";
-import type { TmdbLookup, TmdbRequest } from "../../../../shared/src/netflix/tmdb";
 import { cmpStr } from "../../../../shared/src/stats/py";
 import type { Personalities } from "../../../../shared/src/stats/wrapped";
 import { KEEP_MS } from "../../../../shared/src/youtube/catalog-cache";
 import { ZipRejected } from "../../../../shared/src/zip";
-import { sendJson } from "../../data/http";
 import { num, sha256 } from "../util";
+import { tmdbFor } from "./tmdb";
 import type { EngineApp } from "./types";
-
-const postTmdb = (body: TmdbRequest) => sendJson<TmdbLookup>("POST", "/api/catalog/tmdb", body);
 
 /** Netflix's own file errors read as plain advice; anything else is ours. */
 function readable(e: unknown): never {
@@ -29,18 +25,9 @@ export const netflix: EngineApp = {
   personalities: PERSONALITIES as Personalities,
 
   async build(SQL, history, { timeZone, onStep }) {
-    const req = tmdbRequest(history);
-    const total = req.shows.length + req.movies.length + req.unknown.length;
-    onStep(`Looking up ${num(req.shows.length)} shows and ${num(req.movies.length + req.unknown.length)} movies`);
-    const tmdb = await lookupTmdb(req, postTmdb, {
-      onProgress: (done) => {
-        if (done === total || done % 100 < 10) onStep(`Looked up ${num(done)} of ${num(total)}`);
-      },
-    });
+    const { tmdb, pending } = await tmdbFor(viewsOf(history), onStep);
     onStep("Working out your stats");
     const db = buildNetflix(SQL, history, tmdb, { timeZone });
-    const pending = tmdb.pending.shows.length + tmdb.pending.movies.length + tmdb.pending.unknown.length;
-    if (pending) onStep(`${num(pending)} titles couldn't be looked up today; they'll fill in on a later visit`);
     // TMDB's facts are kept 30 days in the shared catalog: rebuild after that to pick up new episodes
     return { db, validUntil: pending ? null : Date.now() + KEEP_MS };
   },

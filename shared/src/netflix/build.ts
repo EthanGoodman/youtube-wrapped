@@ -88,8 +88,14 @@ export function episodeLookup(episodes: Record<string, TmdbEpisode[]>) {
   };
 }
 
-/** The viewings in a history file, with each title read back into show / season / episode. */
-export function viewsOf(history: HistoryFile): (Omit<View, "supplemental" | "attributes" | "source"> & { id: number })[] {
+/**
+ * One viewing as the show build reads it: the title split into show / season / episode by the app's own rules
+ * (Netflix and Prime Video write titles differently). `number` is an episode number known apart from its name.
+ */
+export type ShowView = Omit<View, "supplemental" | "attributes" | "source"> & { id: number; number?: number | null };
+
+/** The viewings in a Netflix history file, with each title read back into show / season / episode. */
+export function viewsOf(history: HistoryFile): ShowView[] {
   const titleOf = (id: string) => history.labels[id]?.title ?? id;
   const parts = splitTitles(history.plays.map((p) => titleOf(p.item_id)));
   let day: string | null = null;
@@ -125,10 +131,17 @@ CREATE TABLE catalog_episodes (
 
 export function buildNetflix(SQL: SqlJsStatic, history: HistoryFile, tmdb: TmdbCatalog, opts: NetflixBuildOptions): Db {
   if (history.app !== "netflix") throw new Error("not a Netflix history file");
+  return buildShows(SQL, viewsOf(history), tmdb, opts);
+}
+
+/**
+ * The stats tables from viewings already split into shows and movies, oldest first (Netflix, and Prime Video
+ * with its own search link), as the Python app's netflix ingest build().
+ */
+export function buildShows(SQL: SqlJsStatic, views: ShowView[], tmdb: TmdbCatalog, opts: NetflixBuildOptions): Db {
   const fallback = { episode: (opts.fallbackEpisodeMin ?? 42) * 60, movie: (opts.fallbackMovieMin ?? 110) * 60 };
   const gap = opts.sessionGapS ?? 1800;
   const searchUrl = opts.searchUrl ?? SEARCH_URL;
-  const views = viewsOf(history);
   const hasTimes = views.some((v) => v.started_at !== null);
   const info = (media: "tv" | "movie", name: string | null): TmdbTitle | null => (name ? tmdb.titles[queryKey(media, name)] ?? null : null);
   const findEpisode = episodeLookup(tmdb.episodes);
@@ -154,7 +167,8 @@ export function buildNetflix(SQL: SqlJsStatic, history: HistoryFile, tmdb: TmdbC
       season = season || parent.season;
     }
     const t = show ? info("tv", show) : info("movie", r.title);
-    const ep = t && show ? findEpisode(t.tmdb_id, season, episode) : null;
+    let ep = t && show ? findEpisode(t.tmdb_id, season, episode) : null;
+    if (t && show && !ep && r.number) ep = findEpisode(t.tmdb_id, season, `Episode ${r.number}`);
     const runtimeMin = (ep?.runtime_min || null) ?? (t ? t.runtime_min : null);
     const runtimeS = runtimeMin ? runtimeMin * 60 : null;
     const itemId = show ? `ep:${slug(show, season, episode)}` : `mv:${slug(r.title)}`;

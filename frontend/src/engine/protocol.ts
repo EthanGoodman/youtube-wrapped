@@ -1,11 +1,13 @@
 /** Messages between the page (engine/client.ts) and the stats engine Web Worker (engine/worker.ts). */
 
+import type { WhoseDevice, WhoseTitle } from "../../../shared/src/prime/parser";
+
 /** Something an import needs the person to choose before it carries on. */
-export interface Question {
-  kind: "profile";
-  prompt: string;
-  options: string[];
-}
+export type Question =
+  /** Which profile in a Netflix export is yours; answered with one of `options`. */
+  | { kind: "profile"; prompt: string; options: string[] }
+  /** Prime Video: which devices are yours and which titles weren't you; answered with JSON {devices, skip}. */
+  | { kind: "prime_whose"; devices: WhoseDevice[]; titles: WhoseTitle[]; choices: { devices: string[]; skip: string[] } | null };
 
 export interface ImportJob {
   id: string;

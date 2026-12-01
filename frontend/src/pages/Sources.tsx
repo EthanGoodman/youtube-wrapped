@@ -11,7 +11,7 @@ import { HubLink } from "../platform";
 import { useMe } from "../account/AccountPages";
 import { MainNav } from "../social/parts";
 import { useHiddenApps } from "../components/shelf/hidden";
-import { WhoseLine } from "../sources/Whose";
+import { WhoseLine, WhoseModal } from "../sources/Whose";
 import { shelfColors } from "../themes";
 import { headline } from "../components/shelf/Spine";
 import { GROUPS, GUIDES, Guide, REQUEST_ONLY, SHELF_GROUP } from "../sources/guides";
@@ -241,7 +241,7 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
           {s.can.upload && (mustSignIn
             ? <SignInFirst name={s.name} />
             : <DropZone disabled={running || progress !== null} progress={progress} onFiles={upload} file={guide.file} multiple={guide.multiple} />)}
-          {s.id === "prime_video" && <WhoseLine hasData={s.status.has_data} />}
+          {!__ON_WORKER__ && s.id === "prime_video" && <WhoseLine hasData={s.status.has_data} />}
           {s.id === "steam" && <SteamSignIn signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh} />}
           {s.secrets.filter((sec) => PERSONAL_SIGN_INS.has(sec.name))
             .map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}
@@ -535,14 +535,7 @@ function JobPanel({ job, onCancel, onAnswer }: { job: Job; onCancel: () => void;
           )}
         </span>
       </div>
-      {job.question && job.state === "running" && (
-        <fieldset className="m-0 mt-3 border-2 p-4" style={{ borderColor: INK, background: MUSTARD }}>
-          <legend className="px-1 text-[15px] font-semibold">{job.question.prompt}</legend>
-          <div className="flex flex-wrap gap-2">
-            {job.question.options.map((o) => <Btn key={o} type="button" onClick={() => onAnswer(o)}>{o}</Btn>)}
-          </div>
-        </fieldset>
-      )}
+      {job.question && job.state === "running" && <QuestionPanel question={job.question} onAnswer={onAnswer} />}
       {job.error && <p className="m-0 mt-1 whitespace-pre-line text-[14px]" style={{ color: RED }}>{job.error}</p>}
       {!open && last && job.state === "running" && <p className="m-0 mt-1 truncate font-shelf-mono text-[12px]" style={{ color: "#5C5348" }}>{last}</p>}
       {open && job.lines.length > 0 && (
@@ -550,6 +543,28 @@ function JobPanel({ job, onCancel, onAnswer }: { job: Job; onCancel: () => void;
           {job.lines.join("\n")}
         </pre>
       )}
+    </div>
+  );
+}
+
+/** What a running import needs the person to choose before it carries on. */
+function QuestionPanel({ question, onAnswer }: { question: NonNullable<Job["question"]>; onAnswer: (value: string) => void }) {
+  const [open, setOpen] = useState(true);
+  if (question.kind === "profile") {
+    return (
+      <fieldset className="m-0 mt-3 border-2 p-4" style={{ borderColor: INK, background: MUSTARD }}>
+        <legend className="px-1 text-[15px] font-semibold">{question.prompt}</legend>
+        <div className="flex flex-wrap gap-2">
+          {question.options.map((o) => <Btn key={o} type="button" onClick={() => onAnswer(o)}>{o}</Btn>)}
+        </div>
+      </fieldset>
+    );
+  }
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3 border-2 p-4" style={{ borderColor: INK, background: MUSTARD }}>
+      <span className="flex-1 text-[15px] font-semibold">Amazon's file has everyone on the account. Pick what's yours to carry on.</span>
+      <Btn type="button" onClick={() => setOpen(true)}>Choose what's yours</Btn>
+      {open && <WhoseModal data={question} onSave={async (c) => onAnswer(JSON.stringify(c))} onClose={() => setOpen(false)} />}
     </div>
   );
 }

@@ -34,13 +34,14 @@ export function todayIn(timeZone: string, now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
-/** Python's round(x) / round(x, n): halves go to the even neighbour. */
+/**
+ * Python's round(x) / round(x, n): to the nearest on the exact binary value, halves to the even neighbour
+ * (round(1.775, 2) is 1.77: the double is just below 1.775).
+ */
 export function pyRound(x: number, ndigits = 0): number {
-  const m = 10 ** ndigits;
-  const v = x * m;
-  const r = Math.round(v);
-  const fixed = Math.abs(v - Math.trunc(v)) === 0.5 ? (Math.trunc(v) % 2 === 0 ? Math.trunc(v) : r) : r;
-  return ndigits ? fixed / m : fixed;
+  if (ndigits) return Number(fixed(x, ndigits));
+  const r = Math.round(x);
+  return Math.abs(x - Math.trunc(x)) === 0.5 ? (Math.trunc(x) % 2 === 0 ? Math.trunc(x) : r) : r;
 }
 
 /** Python's f"{x:.nf}" (round-half-even on the exact binary value, like C's printf). */
@@ -48,9 +49,11 @@ export function fixed(x: number, n: number): string {
   if (!Number.isFinite(x)) return x > 0 ? "inf" : x < 0 ? "-inf" : "nan";
   // toFixed rounds the exact binary value half-up; only an exact tie can differ from printf.
   const s = x.toFixed(n);
-  const scaled = Math.abs(x) * 10 ** n;
-  if (Number.isInteger(scaled * 2) && !Number.isInteger(scaled)) {
-    const down = Math.floor(scaled);
+  // an exact tie: the binary value's own decimal digits after the n-th are "5" and then nothing
+  // (toFixed gives exact digits; scaling by 10^n first would round 1.775 up into a false tie)
+  const rest = Math.abs(x).toFixed(Math.min(100, n + 40)).split(".")[1]?.slice(n) ?? "";
+  if (/^50*$/.test(rest)) {
+    const down = Math.floor(Math.abs(x) * 10 ** n);
     const even = down % 2 === 0 ? down : down + 1;
     const v = (even / 10 ** n) * Math.sign(x);
     return (v === 0 && x < 0 ? "-" : "") + v.toFixed(n);
