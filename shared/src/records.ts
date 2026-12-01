@@ -17,6 +17,7 @@ export const GAME_APPS = ["steam", "epic", "playstation"] as const;
 export const App = z.enum(APPS);
 export const GameApp = z.enum(GAME_APPS);
 export type App = z.infer<typeof App>;
+export type GameApp = z.infer<typeof GameApp>;
 
 /** Only what a stat uses. Add a flag here when a stat needs it, never "just in case". */
 export const PLAY_FLAGS = [
@@ -56,13 +57,19 @@ export const Play = z
   })
   .strict();
 
-/** Lifetime playtime for one game: exact, never spread onto dates. */
+/**
+ * Lifetime playtime for one game: exact, never spread onto dates. Where the platform says so: when you got it
+ * (Epic), first played it and how many times (PlayStation).
+ */
 export const Game = z
   .object({
     app: GameApp,
     game_id: CatalogId,
     minutes_total: z.number().int().nonnegative(),
     last_played_date: Day.nullable(),
+    acquired_date: Day.nullable().optional(),
+    first_played_date: Day.nullable().optional(),
+    plays: z.number().int().nonnegative().nullable().optional(),
   })
   .strict();
 
@@ -82,6 +89,8 @@ export const Achievement = z
     game_id: CatalogId,
     achievement_id: z.string().min(1).max(200),
     unlocked_at: Epoch,
+    /** PlayStation trophies' grade. */
+    kind: z.enum(["platinum", "gold", "silver", "bronze"]).nullable().optional(),
   })
   .strict();
 

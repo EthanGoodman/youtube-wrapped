@@ -12,6 +12,8 @@ export type Question =
 export interface ImportJob {
   id: string;
   app: string;
+  /** Reading an export here, or checking a signed-in library on the server. */
+  step: "ingest" | "sync";
   state: "running" | "done" | "failed" | "cancelled";
   lines: string[];
   error: string | null;
@@ -44,6 +46,8 @@ export type EngineRequest =
   | { kind: "hub_years"; apps: string[] }
   /** Read these export files here and store the history; several files where the app takes them (Netflix). */
   | { kind: "import"; app: string; files: File[] }
+  /** Check a signed-in app's library on the server now (Steam), then rebuild. */
+  | { kind: "sync"; app: string }
   /** The person's choice for the running import's question. */
   | { kind: "answer"; value: string }
   | { kind: "job" }

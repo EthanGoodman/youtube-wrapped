@@ -38,8 +38,10 @@ export interface EngineApp {
   personalities: Personalities;
   /** The stats database from the stored history, looking titles up as needed. */
   build(SQL: SqlJsStatic, history: HistoryFile, ctx: BuildContext): Promise<Built>;
-  /** The person's export files, read in this browser, into the history to store. */
-  read(files: File[], ctx: ImportContext): Promise<Imported>;
+  /** The person's export files, read in this browser, into the history to store (apps read from a file). */
+  read?(files: File[], ctx: ImportContext): Promise<Imported>;
+  /** Have the server check the person's library and update their history (apps read through a sign-in). */
+  sync?(ctx: ImportContext): Promise<void>;
   /** Background upkeep after a load (e.g. refreshing catalog facts nearing expiry). */
   refresh?(key: string): Promise<void>;
 }

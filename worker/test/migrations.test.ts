@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 
 const TABLES = [
   "api_quota",
-  "audit", "blocks", "catalog", "email_tokens", "friend_requests", "friends", "identities", "imports",
-  "profiles", "recovery_codes", "sessions", "steam_links", "summaries", "users",
+  "audit", "blocks", "catalog", "email_tokens", "friend_requests", "friends", "game_links", "identities", "imports",
+  "profiles", "recovery_codes", "sessions", "summaries", "users",
 ];
 
 /** Same words as shared/test/records.test.ts: nothing that names or locates a person. */
@@ -72,13 +72,13 @@ describe("database tables", () => {
       env.DB.prepare("INSERT INTO friends VALUES (?, ?, ?)").bind(alice, bob, now),
       env.DB.prepare("INSERT INTO imports (user_id, app, imported_at, rows, route) VALUES (?, 'youtube', ?, 5, 'export')").bind(alice, now),
       env.DB.prepare("INSERT INTO summaries VALUES (?, 'youtube', 'lifetime', '{}', ?)").bind(alice, now),
-      env.DB.prepare("INSERT INTO steam_links VALUES (?, '76561197960287930', ?)").bind(alice, now),
+      env.DB.prepare("INSERT INTO game_links (user_id, app, account_id, time_zone, linked_at, next_sync) VALUES (?, 'steam', '76561197960287930', 'UTC', ?, ?)").bind(alice, now, now),
     ]);
 
     await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(alice).run();
 
     for (const [table, column] of [["profiles", "user_id"], ["sessions", "user_id"], ["friends", "a"], ["imports", "user_id"],
-      ["summaries", "user_id"], ["steam_links", "user_id"]] as const) {
+      ["summaries", "user_id"], ["game_links", "user_id"]] as const) {
       const row = await env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`).bind(alice).first<{ n: number }>();
       expect(row?.n, table).toBe(0);
     }

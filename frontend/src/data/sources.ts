@@ -51,10 +51,15 @@ export interface Sources {
 
 const engine = () => import("../engine/client");
 
-const asJob = (j: ImportJob): Job => ({ id: j.id, platform: j.app, step: "ingest", state: j.state, lines: j.lines, error: j.error,
+const asJob = (j: ImportJob): Job => ({ id: j.id, platform: j.app, step: j.step, state: j.state, lines: j.lines, error: j.error,
   started: j.started, ended: j.ended, cancelling: j.cancelling, question: j.question });
 
 const stamp = (epoch: number | undefined) => (epoch === undefined ? null : new Date(epoch * 1000).toISOString());
+
+/** Apps read by the server through the person's own sign-in (Steam), not from a file. */
+const SIGN_IN_APPS = new Set(["steam"]);
+interface SignInStatus { available: boolean; linked: boolean; synced_at: number | null; hidden_achievements: boolean; error: string | null }
+const HIDDEN = "Steam hid some achievements: in Steam, Profile → Edit Profile → Privacy → Game details: Public.";
 
 /** On the Worker: the apps this browser can import, with what's stored and any import in progress. */
 async function workerSources(qc: QueryClient): Promise<Sources> {
@@ -65,9 +70,15 @@ async function workerSources(qc: QueryClient): Promise<Sources> {
     const p = PLATFORMS.find((x) => x.id === id)!;
     // dates come from the stats, which may still be building (or failing to): the page works without them
     const h = has.has(id) && job?.state !== "running" ? await ask<Headline>({ kind: "headline", app: id }).catch(() => null) : null;
+    const signIn = SIGN_IN_APPS.has(id) ? await getJson<SignInStatus>(`/api/${id}/status`) : null;
     return {
-      id, name: p.name, family: p.family, auth: "file", official: true, export_steps: p.export_steps, export_wait: p.export_wait,
-      folder: "", secrets: [], can: { upload: true, fetch: false, enrich: false, sync: false }, sync: null,
+      id, name: p.name, family: p.family, auth: signIn ? "oauth" : "file", official: true, export_steps: p.export_steps, export_wait: p.export_wait,
+      folder: "",
+      // a linked sign-in shows as its "profile" being set (the card's sign-in button reads it)
+      secrets: signIn ? [{ name: "STEAM_PROFILE", label: "Steam", set: signIn.linked, where: null }] : [],
+      can: { upload: !signIn, fetch: Boolean(signIn?.linked), enrich: false, sync: Boolean(signIn?.linked) },
+      sync: signIn?.linked ? { every: 86_400, paused: false, auto_paused: false, failures: 0, last_ok: signIn.synced_at,
+        last_error: signIn.error ?? (signIn.hidden_achievements ? HIDDEN : null), next_due: null } : null,
       status: { has_data: has.has(id), rows: has.get(id)?.rows ?? 0, first_date: h?.first_date ?? null,
         last_date: h?.last_date ?? null, built_at: h?.built_at ?? stamp(has.get(id)?.imported_at), files: 0 },
       job: job?.app === id ? asJob(job) : null,
@@ -140,7 +151,20 @@ export async function cancelSourceJob(id: string): Promise<void> {
   await sendJson("POST", `/api/sources/${id}/cancel`);
 }
 
-/** Python app only: fetch, import again, look up details, sync now. */
-export const runSourceStep = (id: string, step: Job["step"]) => sendJson("POST", `/api/sources/${id}/run/${step}`);
+/** Fetch, import again, look up details, sync now. On the Worker: check a signed-in app's library now. */
+export async function runSourceStep(id: string, step: Job["step"]): Promise<unknown> {
+  if (__ON_WORKER__) {
+    const { ask } = await engine();
+    return ask({ kind: "sync", app: id });
+  }
+  return sendJson("POST", `/api/sources/${id}/run/${step}`);
+}
+
+/** Sign out of a signed-in app (the history stays until it's deleted). */
+export const signOutSource = (id: string) => (__ON_WORKER__ ? sendJson("DELETE", `/api/${id}/link`) : sendJson("DELETE", "/api/secrets/STEAM_PROFILE"));
+
+/** Where "Sign in through Steam" starts. */
+export const signInUrl = (id: string) => (__ON_WORKER__
+  ? `/api/${id}/login?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC")}` : `/api/${id}/login`);
 /** Python app only: pause or resume automatic syncing. */
 export const setSyncPaused = (id: string, paused: boolean) => sendJson("POST", `/api/sources/${id}/sync/${paused ? "pause" : "resume"}`);

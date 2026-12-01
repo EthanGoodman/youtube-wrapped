@@ -17,7 +17,7 @@ MAIL_FROM = ""
 # Site keys: Worker secrets in production (`wrangler secret put`), never in a file. Locally,
 # `python scripts/worker_dev.py` hands them over from your keychain for that run only.
 [secrets]
-required = ["ACCOUNTS_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "LASTFM_API_KEY", "TMDB_TOKEN", "YOUTUBE_API_KEY"]
+required = ["ACCOUNTS_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "LASTFM_API_KEY", "STEAM_API_KEY", "TMDB_TOKEN", "YOUTUBE_API_KEY"]
 
 # Account emails (confirm address, reset password, security notices). Locally Wrangler prints them.
 [[send_email]]
@@ -34,7 +34,7 @@ new_sqlite_classes = ["RateLimiter"]
 
 # Daily clean-up: YouTube API data older than 30 days (YouTube's terms), audit rows older than 90.
 [triggers]
-crons = ["17 9 * * *"]
+crons = ["17 9 * * *", "40 * * * *"]
 
 [assets]
 directory = "../frontend/dist-cloud"
@@ -70,7 +70,7 @@ SITE_URL = "https://my-media-shelf-staging.ethangoodman45.workers.dev"
 MAIL_FROM = ""
 
 [env.staging.secrets]
-required = ["ACCOUNTS_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "LASTFM_API_KEY", "TMDB_TOKEN", "YOUTUBE_API_KEY"]
+required = ["ACCOUNTS_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "LASTFM_API_KEY", "STEAM_API_KEY", "TMDB_TOKEN", "YOUTUBE_API_KEY"]
 
 [[env.staging.send_email]]
 name = "EMAIL"

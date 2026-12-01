@@ -21,10 +21,11 @@ OUT = ROOT / "shared" / "src" / "generated"
 sys.path.insert(0, str(ROOT / "backend"))
 
 from ytw import platforms  # noqa: E402
-from ytw.wrapped import METRICS, MUSIC_METRICS, NETFLIX_METRICS, load_personalities, personalities_file  # noqa: E402
+from ytw.wrapped import GAMES_METRICS, METRICS, MUSIC_METRICS, NETFLIX_METRICS, load_personalities, personalities_file  # noqa: E402
 
 # platforms whose stats the browser computes (the rest still run on the Python app)
-IN_BROWSER = {"youtube": METRICS, "netflix": NETFLIX_METRICS, "prime_video": NETFLIX_METRICS, "spotify": MUSIC_METRICS}
+IN_BROWSER = {"youtube": METRICS, "netflix": NETFLIX_METRICS, "prime_video": NETFLIX_METRICS, "spotify": MUSIC_METRICS,
+              "steam": GAMES_METRICS, "epic": GAMES_METRICS, "playstation": GAMES_METRICS}
 
 
 def files() -> dict[str, str]:

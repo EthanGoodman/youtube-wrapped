@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { answerImport, ApiError, cancelSourceJob, DataSource, deleteSource, Job, PlatformSummary, runSourceStep, sendJson, setSyncPaused, uploadSource,
+import { answerImport, ApiError, cancelSourceJob, signInUrl, signOutSource, DataSource, deleteSource, Job, PlatformSummary, runSourceStep, sendJson, setSyncPaused, uploadSource,
   usePlatforms, useSources } from "../api";
 import { compact, date, num } from "../format";
 import { HubLink } from "../platform";
@@ -242,7 +242,8 @@ function SourceCard({ s, shelf, keychain, developer, color, onClose }: { s: Data
             ? <SignInFirst name={s.name} />
             : <DropZone disabled={running || progress !== null} progress={progress} onFiles={upload} file={guide.file} multiple={guide.multiple} />)}
           {!__ON_WORKER__ && s.id === "prime_video" && <WhoseLine hasData={s.status.has_data} />}
-          {s.id === "steam" && <SteamSignIn signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh} />}
+          {s.id === "steam" && <SteamSignIn id={s.id} signedIn={!!s.secrets.find((x) => x.name === "STEAM_PROFILE")?.set} onChange={refresh}
+                                             onSignedIn={() => { if (!s.status.has_data && !running) run("fetch"); }} />}
           {s.secrets.filter((sec) => PERSONAL_SIGN_INS.has(sec.name))
             .map((sec) => <SecretRow key={sec.name} sec={sec} keychain={keychain} onChange={refresh} />)}
 
@@ -435,21 +436,32 @@ function SyncLine({ s, busy, developer, onChange, onRun }: { s: DataSource; busy
 }
 
 /** Steam's own sign-in instead of an API key and a profile link. */
-function SteamSignIn({ signedIn, onChange }: { signedIn: boolean; onChange: () => void }) {
-  const [params] = useSearchParams();
+function SteamSignIn({ id, signedIn, onChange, onSignedIn }: { id: string; signedIn: boolean; onChange: () => void; onSignedIn: () => void }) {
+  const [params, setParams] = useSearchParams();
   const result = params.get("steam");
+  // just back from Steam's sign-in: fetch the library right away (once)
+  const started = useRef(false);
+  useEffect(() => {
+    if (result !== "ok" || !signedIn || started.current) return;
+    started.current = true;
+    onSignedIn();
+    const next = new URLSearchParams(params);
+    next.delete("steam");
+    setParams(next, { replace: true });
+  }, [result, signedIn]); // eslint-disable-line react-hooks/exhaustive-deps
   const said = result === "ok" ? null : result === "cancelled" ? "Steam sign-in was cancelled."
-    : result === "expired" ? "That sign-in took too long. Try again." : result ? "Steam couldn't confirm that sign-in. Try again." : null;
+    : result === "expired" ? "That sign-in took too long. Try again."
+    : result === "taken" ? "That Steam account is already linked to another account here." : result ? "Steam couldn't confirm that sign-in. Try again." : null;
   return (
     <div>
       {signedIn ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
           <span className="font-semibold" style={{ color: "#2E6B63" }}>✓ Signed in through Steam</span>
-          <button type="button" onClick={async () => { await sendJson("DELETE", "/api/secrets/STEAM_PROFILE"); onChange(); }}
+          <button type="button" onClick={async () => { await signOutSource(id); onChange(); }}
                   className="shelf-focus ml-auto font-shelf-mono text-[12px] uppercase underline underline-offset-4">Sign out</button>
         </div>
       ) : (
-        <a href="/api/steam/login" className="shelf-focus inline-flex h-12 items-center gap-2 px-5 text-[16px] font-bold no-underline hover:opacity-90"
+        <a href={signInUrl(id)} className="shelf-focus inline-flex h-12 items-center gap-2 px-5 text-[16px] font-bold no-underline hover:opacity-90"
            style={{ background: "#1B2838", color: "#FFFFFF" }}>
           Sign in through Steam
         </a>

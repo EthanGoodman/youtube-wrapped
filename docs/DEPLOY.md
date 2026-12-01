@@ -80,7 +80,7 @@ One-time setup:
 3. **GitHub** → Settings → Environments → `staging` → Environment secrets:
    `CLOUDFLARE_API_TOKEN` (the token), `CLOUDFLARE_ACCOUNT_ID` (dashboard → Workers & Pages, right side),
    and the Worker's secrets `ACCOUNTS_KEY` (a new random one, never the local one), `GOOGLE_CLIENT_ID`,
-   `GOOGLE_CLIENT_SECRET`, `LASTFM_API_KEY`, `TMDB_TOKEN`, `YOUTUBE_API_KEY`. Environment variable `STAGING_URL`: the staging address.
+   `GOOGLE_CLIENT_SECRET`, `LASTFM_API_KEY`, `STEAM_API_KEY`, `TMDB_TOKEN`, `YOUTUBE_API_KEY`. Environment variable `STAGING_URL`: the staging address.
 4. **Google console** → your OAuth client → Authorized redirect URIs: add
    `https://my-media-shelf-staging.<subdomain>.workers.dev/api/account/google/callback`.
 5. After the first deploy: dashboard → Workers & Pages → `my-media-shelf-staging` → Settings →
@@ -106,6 +106,7 @@ Accounts need the site's own domain (for email links and the sender address) and
    | `YOUTUBE_API_KEY` | YouTube title lookups |
    | `TMDB_TOKEN` | Show and movie lookups (Netflix, Prime Video) |
    | `LASTFM_API_KEY` | Music genres (Spotify) |
+   | `STEAM_API_KEY` | Linked Steam libraries (steamcommunity.com/dev/apikey) |
 
    ```
    npx wrangler secret put ACCOUNTS_KEY
