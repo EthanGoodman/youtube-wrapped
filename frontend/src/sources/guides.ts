@@ -67,7 +67,8 @@ export const GUIDES: Record<string, Guide> = {
       "Press Request data and confirm the email Spotify sends.",
       "Download the .zip from Spotify's next email.",
     ],
-    file: "the my_spotify_data .zip",
+    file: "the my_spotify_data .zip, or the .json files in it",
+    multiple: true,
     notes: ["Tick Extended streaming history: account data alone covers only the past year."],
   },
   instagram: {

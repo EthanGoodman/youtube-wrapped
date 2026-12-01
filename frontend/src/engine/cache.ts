@@ -3,10 +3,9 @@
  * on sign-out. Everything here is the person's own data on their own device.
  *   stats    the built stats database, so the next visit opens in a moment instead of rebuilding; good while
  *            the stored history is unchanged (sha) and until 30 days after its oldest catalog fact
- *   catalog  the catalog facts already looked up (shared/src/youtube/catalog-cache.ts), so a rebuild or a new
- *            import only asks the server about videos it hasn't seen
+ *   catalog  the catalog facts already looked up (each app's own shape: shared/src/youtube/catalog-cache.ts,
+ *            shared/src/spotify/lookup.ts), so a rebuild or a new import only asks the server about new titles
  */
-import type { StoredCatalog } from "../../../shared/src/youtube/catalog-cache";
 
 const DB_NAME = "my-media-shelf";
 const VERSION = 2;
@@ -54,8 +53,8 @@ async function run<T>(name: StoreName | StoreName[], mode: IDBTransactionMode, f
 
 export const statsGet = (key: string) => run<CachedDb>("stats", "readonly", (t) => t.objectStore("stats").get(key));
 export const statsPut = (key: string, v: CachedDb) => run<void>("stats", "readwrite", (t) => t.objectStore("stats").put(v, key));
-export const catalogGet = (key: string) => run<StoredCatalog>("catalog", "readonly", (t) => t.objectStore("catalog").get(key));
-export const catalogPut = (key: string, v: StoredCatalog) => run<void>("catalog", "readwrite", (t) => t.objectStore("catalog").put(v, key));
+export const catalogGet = <T>(key: string) => run<T>("catalog", "readonly", (t) => t.objectStore("catalog").get(key));
+export const catalogPut = <T>(key: string, v: T) => run<void>("catalog", "readwrite", (t) => t.objectStore("catalog").put(v, key));
 
 /** Forget one app's stats and catalog. */
 export const cacheDelete = (key: string) => run<void>(["stats", "catalog"], "readwrite", (t) => {

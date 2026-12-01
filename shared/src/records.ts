@@ -23,6 +23,7 @@ export const PLAY_FLAGS = [
   "skipped", "shuffle", "short", "background", "live", "finished",
   "music",        // YouTube: played through YouTube Music
   "unavailable",  // YouTube: the export had no channel for it (removed or private when exported)
+  "not_stream",   // Spotify: played under 30 seconds, so not a stream (counted per track as a skip)
 ] as const;
 export const PlayFlag = z.enum(PLAY_FLAGS);
 
@@ -128,13 +129,15 @@ export const Event = z
 
 /**
  * What the export itself said an item was called, for items the public catalog can't name (YouTube
- * videos deleted or made private since). Keyed by item_id.
+ * videos deleted or made private since, Netflix titles, Spotify tracks). Keyed by item_id. `album` is a
+ * track's album (Spotify), the only way to group tracks into albums.
  */
 export const Label = z
   .object({
     title: PublicText.nullable(),
     creator_id: CatalogId.nullable(),
     creator: PublicText.nullable(),
+    album: PublicText.nullable().optional(),
   })
   .strict();
 

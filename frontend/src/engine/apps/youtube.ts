@@ -5,7 +5,7 @@
 import PERSONALITIES from "../../../../shared/src/generated/personalities-youtube.json";
 import type { Personalities } from "../../../../shared/src/stats/wrapped";
 import { buildYouTube } from "../../../../shared/src/youtube/build";
-import { dueForRefresh, emptyCatalog, type Ids, KEEP_MS, merge, missing, prune, view } from "../../../../shared/src/youtube/catalog-cache";
+import { dueForRefresh, emptyCatalog, type Ids, KEEP_MS, merge, missing, prune, type StoredCatalog, view } from "../../../../shared/src/youtube/catalog-cache";
 import { catalogIds, historyFile, lookupAll, parseJson, readWatchHistory, storedFile } from "../../../../shared/src/youtube/importer";
 import { parseTakeout } from "../../../../shared/src/youtube/takeout";
 import type { BrowserCatalog, WireLookup } from "../../../../shared/src/youtube/wire";
@@ -22,7 +22,7 @@ const postCatalog = (body: Ids) => sendJson<WireLookup>("POST", "/api/catalog/yo
  * doesn't have yet (or has expired). Also says when the oldest fact was fetched.
  */
 async function catalogFor(key: string, ids: Ids, onStep: (line: string) => void): Promise<{ catalog: BrowserCatalog; oldest: number }> {
-  let store = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());
+  let store = prune((await catalogGet<StoredCatalog>(key)) ?? emptyCatalog(), Date.now());
   const need = missing(store, ids);
   const count = need.videos.length + need.channels.length;
   if (count || !Object.keys(store.categories).length) {
@@ -83,11 +83,11 @@ export const youtube: EngineApp = {
    * they're replaced before they expire and a rebuild rarely has to wait for the server.
    */
   async refresh(key) {
-    const store = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());
+    const store = prune((await catalogGet<StoredCatalog>(key)) ?? emptyCatalog(), Date.now());
     const due = dueForRefresh(store, { videos: Object.keys(store.videos), channels: Object.keys(store.channels) }, Date.now());
     if (!due.videos.length && !due.channels.length) return;
     const answer = await lookupAll(due, postCatalog, { parallel: 2 });   // gently: it's background work
-    const latest = prune((await catalogGet(key)) ?? emptyCatalog(), Date.now());   // an import may have added to it meanwhile
+    const latest = prune((await catalogGet<StoredCatalog>(key)) ?? emptyCatalog(), Date.now());   // an import may have added to it meanwhile
     await catalogPut(key, merge(latest, answer, Date.now()));
   },
 };

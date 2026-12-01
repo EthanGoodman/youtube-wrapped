@@ -2,6 +2,7 @@
 import { type Db, num } from "./db";
 import { Filters, Range, StatsError, timeExpr, where } from "./common";
 import * as evolution from "./evolution";
+import * as music from "./music";
 import * as overview from "./overview";
 import * as patterns from "./patterns";
 import * as records from "./records";
@@ -249,5 +250,72 @@ export function netflixWrapped(db: Db, year: number, f: Filters, personalities: 
     metrics,
     personality: pickPersonality(metrics, personalities, hasTimes ? new Set() : TIME_METRICS),
     anime: withAnime ? animeCard(db, r, base) : null,
+  };
+}
+
+// ------------------------------------------------------------------ music (Spotify)
+
+export const MUSIC_METRICS = ["night_share", "early_share", "weekend_share", "top_artist_share", "top5_share", "explorer_ratio",
+  "repeat_share", "new_artist_share", "avg_session_min", "minutes_per_day"] as const;
+
+/** Listening habits for the music personalities (all for the year; shares are 0..1). */
+export function musicMetrics(db: Db, r: Range, f: Filters): Record<string, number> {
+  const [wSql, p] = where(r, f);
+  const [n, night, early, weekend, est, chans, days] = db.one(`
+    SELECT COUNT(*), SUM(w.local_hour < 5), SUM(w.local_hour BETWEEN 5 AND 8), SUM(w.local_dow >= 5), SUM(w.est_s),
+           COUNT(DISTINCT w.channel_id), COUNT(DISTINCT w.local_date) FROM watches w WHERE ${wSql}`, p)!.map((x) => num(x ?? 0)) as number[];
+  if (!n) return Object.fromEntries(MUSIC_METRICS.map((m) => [m, 0]));
+  const perArtist = db.tuples(`SELECT COUNT(*) c FROM watches w WHERE ${wSql} GROUP BY w.channel_id ORDER BY c DESC, w.channel_id LIMIT 5`, p)
+    .map(([c]) => num(c));
+  // the same song 3+ times in a day: the repeat button
+  const repeats = num(db.value(`SELECT COALESCE(SUM(c), 0) FROM (SELECT COUNT(*) c FROM watches w WHERE ${wSql}
+    GROUP BY w.local_date, w.video_id HAVING c >= 3)`, p));
+  // streams of artists you first heard this year
+  const fresh = num(db.value(`SELECT COUNT(*) FROM watches w WHERE ${wSql} AND w.channel_id IN (
+    SELECT channel_id FROM watches GROUP BY channel_id HAVING MIN(local_date) >= ?)`, [...p, r.start]));
+  const sess = num(db.value(`SELECT AVG(t) FROM (SELECT SUM(${timeExpr(f)}) t FROM watches w WHERE ${wSql} GROUP BY w.session_id)`, p) ?? 0);
+  return {
+    night_share: night! / n, early_share: early! / n, weekend_share: weekend! / n,
+    top_artist_share: perArtist.length ? perArtist[0]! / n : 0,
+    top5_share: perArtist.reduce((s, c) => s + c, 0) / n,
+    explorer_ratio: chans! / n,
+    repeat_share: repeats / n,
+    new_artist_share: fresh / n,
+    avg_session_min: sess / 60,
+    minutes_per_day: days ? est! / 60 / days : 0,
+  };
+}
+
+/** The music Wrapped story: minutes, top artists / songs / album, genres, clock, on repeat, a new artist. */
+export function musicWrapped(db: Db, year: number, f: Filters, personalities: Personalities, today: string) {
+  const r = new Range(ymd(year, 1, 1), ymd(year, 12, 31), String(year));
+  const base = new Filters({ exclude_bg_time: f.exclude_bg_time, metric: "count" });
+  const byTime = new Filters({ exclude_bg_time: f.exclude_bg_time, metric: "time" });
+  const ov = overview.overview(db, r, base);
+  if (!ov.videos) return { platform: "music", kind: "music", year, mode: "all", empty: true };
+  const rec = records.records(db, r, base, today);
+  const clock = patterns.clock(db, r, base);
+  const discoveries = evolution.newDiscoveries(db, r, byTime, 1);
+  const metrics = musicMetrics(db, r, base);
+  let peak = clock[0]!;
+  for (const h of clock) if (h.count > peak.count) peak = h;
+  const first = num(db.value("SELECT MIN(year) FROM watches") ?? 0);
+  return {
+    kind: "music", year, mode: "all", empty: false,
+    overview: { videos: ov.videos, unique_videos: ov.unique_videos, unique_channels: ov.unique_channels, est_s: ov.est_s,
+      active_days: ov.active_days, days: ov.days, change: ov.change },
+    top_artists: tops.topChannels(db, r, byTime, 5),
+    top_tracks: tops.topVideos(db, r, base, 5),
+    top_albums: music.topAlbums(db, r, byTime, 3),
+    top_genres: tops.topGenres(db, r, byTime, 5),
+    clock,
+    peak_hour: peak.hour,
+    biggest_day: rec.biggest_day.by_count,
+    streak: rec.streaks.longest,
+    on_repeat: music.records(db, r, base).on_repeat,
+    discovery: discoveries[0] ?? null,
+    metrics,
+    // in the first year of data every artist is new: that personality would always win
+    personality: pickPersonality(metrics, personalities, year <= first ? new Set(["new_artist_share"]) : new Set()),
   };
 }

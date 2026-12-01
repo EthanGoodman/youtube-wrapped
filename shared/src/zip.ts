@@ -128,6 +128,16 @@ export async function readFromZip(blob: Blob, basename: string): Promise<Uint8Ar
   return hit ? unpack(blob, hit) : null;
 }
 
+/** Every member whose file name (any folder) passes `want`, in the archive's order, as [name, bytes]. */
+export async function readAllFromZip(blob: Blob, want: (basename: string) => boolean): Promise<[string, Uint8Array][]> {
+  const out: [string, Uint8Array][] = [];
+  for (const m of await listZip(blob)) {
+    const base = m.name.split("/").pop()!;
+    if (!m.name.endsWith("/") && want(base)) out.push([base, await unpack(blob, m)]);
+  }
+  return out;
+}
+
 /** Is this file a zip (by its first bytes)? */
 export async function isZip(blob: Blob): Promise<boolean> {
   if (blob.size < 4) return false;
