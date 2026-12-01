@@ -1,0 +1,118 @@
+/**
+ * Add an app: each app's import status and the actions on it. On the Python app these are its /api/sources
+ * jobs (upload, fetch, look up details, sync). On the Worker an import happens in this browser (the stats
+ * engine reads the export, uploads only the minimized history, then rebuilds the stats), and deleting removes
+ * the stored history.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { BROWSER_APPS } from "../../../shared/src/browser-apps";
+import PLATFORMS from "../../../shared/src/generated/platforms.json";
+import type { Headline, ImportJob } from "../engine/protocol";
+import { storedApps } from "./apps";
+import { type ApiError, getJson, sendJson, uploadFile } from "./http";
+
+export interface Job {
+  id: string;
+  platform: string;
+  step: "ingest" | "build" | "enrich" | "fetch" | "sync";
+  state: "running" | "done" | "failed" | "cancelled";
+  lines: string[];
+  error: string | null;
+  started: number;
+  ended: number | null;
+  cancelling: boolean;
+}
+
+export interface DataSource {
+  id: string;
+  name: string;
+  family: string;
+  auth: "file" | "api_key" | "cookie" | "oauth" | "extension" | "server";
+  official: boolean;
+  export_steps: string[];
+  export_wait: string;
+  folder: string;
+  secrets: { name: string; label: string; set: boolean; where: string | null }[];
+  can: { upload: boolean; fetch: boolean; enrich: boolean; sync: boolean };
+  sync: { every: number; paused: boolean; auto_paused: boolean; failures: number; last_ok: number | null;
+          last_error: string | null; next_due: number | null } | null;
+  status: { has_data: boolean; rows: number; first_date: string | null; last_date: string | null;
+            built_at: string | null; files: number };
+  job: Job | null;
+}
+
+export interface Sources {
+  keychain: string;
+  developer?: boolean;
+  sources: DataSource[];
+}
+
+const engine = () => import("../engine/client");
+
+const asJob = (j: ImportJob): Job => ({ id: j.id, platform: j.app, step: "ingest", state: j.state, lines: j.lines, error: j.error,
+  started: j.started, ended: j.ended, cancelling: j.cancelling });
+
+/** On the Worker: the apps this browser can import, with what's stored and any import in progress. */
+async function workerSources(): Promise<Sources> {
+  const { ask } = await engine();
+  const [stored, job] = await Promise.all([storedApps(), ask<ImportJob | null>({ kind: "job" })]);
+  const has = new Map(stored.map((a) => [a.app, a]));
+  const sources = await Promise.all(BROWSER_APPS.map(async (id): Promise<DataSource> => {
+    const p = PLATFORMS.find((x) => x.id === id)!;
+    const h = has.has(id) && job?.state !== "running" ? await ask<Headline>({ kind: "headline", app: id }) : null;
+    return {
+      id, name: p.name, family: p.family, auth: "file", official: true, export_steps: p.export_steps, export_wait: p.export_wait,
+      folder: "", secrets: [], can: { upload: true, fetch: false, enrich: false, sync: false }, sync: null,
+      status: { has_data: Boolean(h?.has_data), rows: has.get(id)?.rows ?? 0, first_date: h?.first_date ?? null,
+        last_date: h?.last_date ?? null, built_at: h?.built_at ?? null, files: 0 },
+      job: job?.app === id ? asJob(job) : null,
+    };
+  }));
+  return { keychain: "", sources };
+}
+
+/** Every importable app with its status; polls every second while a job runs. */
+export function useSources() {
+  return useQuery<Sources, ApiError>({
+    queryKey: ["sources"],
+    queryFn: () => (__ON_WORKER__ ? workerSources() : getJson<Sources>("/api/sources")),
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.sources.some((s) => s.job?.state === "running") ? 1000 : false),
+  });
+}
+
+/** Add an export file. On the Worker it's read here and only the minimized history is uploaded. */
+export async function uploadSource(id: string, file: File, onProgress: (fraction: number) => void): Promise<void> {
+  if (__ON_WORKER__) {
+    const { ask } = await engine();
+    await ask({ kind: "import", app: id, file });
+    onProgress(1);
+    return;
+  }
+  await uploadFile(`/api/sources/${id}/upload`, file, onProgress);
+}
+
+/** Delete everything stored for an app. */
+export async function deleteSource(id: string): Promise<void> {
+  if (__ON_WORKER__) {
+    await sendJson("DELETE", `/api/history/${id}`);
+    const { ask } = await engine();
+    await ask({ kind: "forget", app: id });
+    return;
+  }
+  await sendJson("DELETE", `/api/sources/${id}`);
+}
+
+export async function cancelSourceJob(id: string): Promise<void> {
+  if (__ON_WORKER__) {
+    const { ask } = await engine();
+    await ask({ kind: "cancel" });
+    return;
+  }
+  await sendJson("POST", `/api/sources/${id}/cancel`);
+}
+
+/** Python app only: fetch, import again, look up details, sync now. */
+export const runSourceStep = (id: string, step: Job["step"]) => sendJson("POST", `/api/sources/${id}/run/${step}`);
+/** Python app only: pause or resume automatic syncing. */
+export const setSyncPaused = (id: string, paused: boolean) => sendJson("POST", `/api/sources/${id}/sync/${paused ? "pause" : "resume"}`);
