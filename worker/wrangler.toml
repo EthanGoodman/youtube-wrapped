@@ -65,7 +65,7 @@ workers_dev = true
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
-SITE_URL = "https://my-media-shelf-staging.SUBDOMAIN.workers.dev"
+SITE_URL = "https://my-media-shelf-staging.ethangoodman45.workers.dev"
 # no domain yet: email sign-up can't send its confirmation, so use Continue with Google on staging
 MAIL_FROM = ""
 
@@ -82,7 +82,7 @@ class_name = "RateLimiter"
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "my-media-shelf-staging"
-database_id = "STAGING_DATABASE_ID"
+database_id = "c21f06ed-ce63-4e85-8d1b-224cd7e84963"
 migrations_dir = "migrations"
 
 [[env.staging.r2_buckets]]
