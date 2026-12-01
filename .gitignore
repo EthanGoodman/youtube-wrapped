@@ -18,4 +18,5 @@ node_modules/
 .wrangler/
 .dev.vars
 frontend/dist/
+frontend/dist-cloud/
 *.tsbuildinfo

@@ -5,7 +5,8 @@ My Media Shelf will run entirely on Cloudflare: one **Worker** serves the site a
 person's minimized history files (`history/<user_id>/<app>.json.gz`) and profile pictures.
 
 The Worker lives in [`worker/`](../worker); the record shapes it accepts live in [`shared/`](../shared).
-Today it only answers `/api/health`. The real API arrives as the Python backend is ported to it.
+So far it stores history files, looks up YouTube titles, and serves the cloud build of the site, whose YouTube
+stats are computed in the browser. The rest arrives as the Python backend is ported.
 
 Run every command below from the `worker` folder:
 
@@ -67,7 +68,7 @@ Until the API is ported, its pages will load but show errors, so there's no need
 When it's time:
 
 ```
-cd ../frontend && npm ci && npm run build && cd ../worker
+cd ../frontend && npm ci && npm run build:cloud && cd ../worker
 npx wrangler deploy
 ```
 
@@ -83,6 +84,9 @@ To take it down again: `npx wrangler delete`.
   npx wrangler secret put TMDB_TOKEN
   ```
 
+- **New migration files** (`worker/migrations/0004_...` and later) must reach the real database before the
+  Worker that needs them is deployed. The GitHub Actions deploy will do this; until it exists, nothing
+  uses the real database, so there's nothing to run by hand.
 - **Your own domain:** dashboard → **Workers & Pages** → `my-media-shelf` → **Settings** → **Domains & Routes**.
 - **Logs:** leave Workers Logs off unless you're debugging; the Worker never logs tokens, emails, IPs or
   request bodies, and logs shouldn't either.
@@ -91,8 +95,21 @@ To take it down again: `npx wrangler delete`.
 ## Working locally (no account needed)
 
 ```
-npm run dev     # applies the migrations to a local D1, then serves the site and API at http://localhost:8787
+cd ../frontend && npm run build:cloud && cd ../worker   # the cloud build of the site (stats computed in the browser)
+python ../scripts/worker_dev.py   # applies the migrations to a local D1, serves the site and API at http://localhost:8787
 npm test        # runs the Worker tests inside the Workers runtime with a throwaway D1 and R2
 ```
 
+`scripts/worker_dev.py` is `npm run dev` plus the YouTube API key, read from your keychain and handed to Wrangler
+for that run only (never written to a file). Without it, title lookups are skipped. For frontend work,
+`npm run dev:cloud` in `frontend/` serves the cloud build with hot reload against that Worker.
+
+In the cloud build your browser does the work: Add an app reads the Takeout .zip in the page, only the
+minimized history file is uploaded, and the stats are computed in a Web Worker and kept in the browser
+(IndexedDB) for up to 30 days so the next visit opens quickly.
+
 Local data lives in `worker/.wrangler/` (gitignored). Delete that folder to start fresh.
+
+Until accounts are ported, `npm run dev` signs every request to `localhost` in as a local stand-in
+user, so the history routes can be tried. The deployed Worker runs with `ENVIRONMENT = "production"`,
+where that stand-in never exists and the history routes answer 401.

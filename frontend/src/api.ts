@@ -25,7 +25,22 @@ export function detailText(detail: unknown, fallback: string): string {
 /** The per-install token the server put in this page (it guards every /api call against other sites). */
 export const appToken: string = document.querySelector<HTMLMetaElement>('meta[name="wrapped-token"]')?.content ?? "";
 
+/** Cloud mode (VITE_CLOUD=1 builds, served by the Worker): stats are computed in this browser. */
+export const CLOUD = import.meta.env.VITE_CLOUD === "1";
+
+/** Answer a call in this browser (cloud mode), or undefined when the server should answer it. */
+async function fromEngine<T>(method: "GET" | "POST" | "DELETE", path: string, body?: Blob): Promise<T | undefined> {
+  if (!CLOUD) return undefined;
+  const { engineRequest, inEngine } = await import("./cloud/client");
+  if (!inEngine(method, path)) return undefined;
+  const res = await engineRequest(method, path, body);
+  if (res.status >= 400) throw new ApiError(res.status, detailText((res.body as { detail?: unknown })?.detail, "Something went wrong"));
+  return res.body as T;
+}
+
 export async function getJson<T>(path: string): Promise<T> {
+  const local = await fromEngine<T>("GET", path);
+  if (local !== undefined) return local;
   const res = await fetch(path, { headers: { "X-Wrapped-Token": appToken } });
   if (!res.ok) {
     let detail = res.statusText;
@@ -228,6 +243,10 @@ export function csrfToken(): string {
 
 /** A write to the API (POST / PUT / DELETE), with the install token and the CSRF token. */
 export async function sendJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (method === "POST" || method === "DELETE") {
+    const local = await fromEngine<T>(method, path);
+    if (local !== undefined) return local;
+  }
   const res = await fetch(path, {
     method,
     headers: { "X-Wrapped-Token": appToken, "X-CSRF-Token": csrfToken(),
@@ -239,7 +258,13 @@ export async function sendJson<T>(method: string, path: string, body?: unknown):
 }
 
 /** Stream a file to the server (XMLHttpRequest, for upload progress). */
-export function uploadFile<T>(path: string, file: File, onProgress: (fraction: number) => void): Promise<T> {
+export async function uploadFile<T>(path: string, file: File, onProgress: (fraction: number) => void): Promise<T> {
+  // cloud mode: the file is read in this browser; only the minimized history goes to the server
+  const local = await fromEngine<T>("POST", path, file);
+  if (local !== undefined) {
+    onProgress(1);
+    return local;
+  }
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open("POST", path);

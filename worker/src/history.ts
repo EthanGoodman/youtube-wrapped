@@ -32,12 +32,16 @@ async function gunzip(body: ReadableStream): Promise<string> {
 export async function putHistory(bucket: R2Bucket, userId: string, file: unknown): Promise<HistoryFile> {
   const parsed = HistoryFile.safeParse(file);
   if (!parsed.success) throw new HistoryError("history file does not match the schema");
-  const key = historyKey(userId, parsed.data.app);
-  await bucket.put(key, await gzip(JSON.stringify(parsed.data)), {
-    httpMetadata: { contentType: "application/gzip" },
-    customMetadata: { schema: String(parsed.data.schema) },
-  });
+  await writeHistory(bucket, userId, parsed.data);
   return parsed.data;
+}
+
+/** Save a file that has ALREADY been parsed with HistoryFile (the upload route parses it once itself). */
+export async function writeHistory(bucket: R2Bucket, userId: string, file: HistoryFile): Promise<void> {
+  await bucket.put(historyKey(userId, file.app), await gzip(JSON.stringify(file)), {
+    httpMetadata: { contentType: "application/gzip" },
+    customMetadata: { schema: String(file.schema) },
+  });
 }
 
 /** One app's history, or null if there is none. */

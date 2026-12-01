@@ -20,6 +20,8 @@ function fieldNames(schema: z.ZodType, out = new Set<string>()): Set<string> {
     fieldNames(schema.element as z.ZodType, out);
   } else if (schema instanceof z.ZodNullable || schema instanceof z.ZodOptional) {
     fieldNames(schema.unwrap() as z.ZodType, out);
+  } else if (schema instanceof z.ZodRecord) {
+    fieldNames(schema.valueType as z.ZodType, out);
   } else if (schema instanceof z.ZodUnion) {
     for (const option of schema.options as z.ZodType[]) fieldNames(option, out);
   }
@@ -31,7 +33,8 @@ const play = {
   tz_offset_min: -300, duration_s: 212, flags: ["finished"],
 };
 const emptyFile = {
-  schema: SCHEMA_VERSION, app: "youtube", plays: [], games: [], snapshots: [], achievements: [], prime_choice: null,
+  schema: SCHEMA_VERSION, app: "youtube", plays: [], games: [], snapshots: [], achievements: [], events: [], labels: {},
+  prime_choice: null,
 };
 
 describe("stored record schemas", () => {
@@ -49,6 +52,8 @@ describe("stored record schemas", () => {
   it("actually see the fields they check (the walker isn't silently empty)", () => {
     expect(fieldNames(HistoryFile)).toContain("tz_offset_min");
     expect(fieldNames(HistoryFile)).toContain("device_keys");
+    expect(fieldNames(HistoryFile)).toContain("creator"); // inside the labels map
+    expect(fieldNames(HistoryFile)).toContain("brand"); // inside events
   });
 
   it("accept a minimal play", () => {
@@ -73,6 +78,26 @@ describe("stored record schemas", () => {
   it("reject records from another app or Prime choices outside Prime Video", () => {
     expect(HistoryFile.safeParse({ ...emptyFile, plays: [{ ...play, app: "netflix" }] }).success).toBe(false);
     expect(HistoryFile.safeParse({ ...emptyFile, prime_choice: { skip: [], device_keys: [] } }).success).toBe(false);
+  });
+
+  it("keep millisecond start times (watch-time gaps depend on them)", () => {
+    expect(Play.parse({ ...play, started_at: 1_795_000_000.123 }).started_at).toBe(1_795_000_000.123);
+  });
+
+  it("keep ads and other non-plays as events, with a title only on ad clicks", () => {
+    const ad = { app: "youtube", kind: "ad", item_id: "adVideo0001", day: "2026-11-28", started_at: 1_795_000_000,
+      tz_offset_min: -300, brand: "Some Brand", title: null };
+    expect(HistoryFile.safeParse({ ...emptyFile, events: [ad] }).success).toBe(true);
+    expect(HistoryFile.safeParse({ ...emptyFile, events: [{ ...ad, title: "Some landing page" }] }).success).toBe(false);
+    expect(HistoryFile.safeParse({ ...emptyFile, events: [{ ...ad, kind: "ad_click", title: "Some landing page" }] }).success)
+      .toBe(true);
+  });
+
+  it("keep labels for items the catalog can't name, and nothing else in them", () => {
+    const label = { title: "A deleted video", creator_id: "UCabc", creator: "Some Channel" };
+    expect(HistoryFile.safeParse({ ...emptyFile, labels: { vid00000001: label } }).success).toBe(true);
+    expect(HistoryFile.safeParse({ ...emptyFile, labels: { vid00000001: { ...label, watched_by: "Ethan" } } }).success)
+      .toBe(false);
   });
 
   it("reject a file from another schema version", () => {
