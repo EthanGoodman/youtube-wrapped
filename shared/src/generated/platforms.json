@@ -1,0 +1,272 @@
+[
+ {
+  "id": "youtube",
+  "name": "YouTube",
+  "implemented": true,
+  "theme": "youtube",
+  "vocab": {
+   "creator": "channel",
+   "creators": "channels",
+   "item": "video",
+   "items": "videos",
+   "verb": "watch",
+   "verbed": "watched",
+   "time": "watch time",
+   "award": "achievement",
+   "awards": "achievements"
+  },
+  "capabilities": [
+   "ads",
+   "background",
+   "categories",
+   "estimated_time",
+   "genres",
+   "music",
+   "search",
+   "shorts",
+   "tags",
+   "time_of_day"
+  ],
+  "export_steps": [
+   "takeout.google.com → Deselect all → YouTube and YouTube Music",
+   "All YouTube data included → only history; Multiple formats → History: JSON",
+   "Export, then download the .zip (no need to unzip it)"
+  ],
+  "export_wait": "minutes to hours",
+  "issue": null,
+  "family": "video",
+  "shelf": true
+ },
+ {
+  "id": "netflix",
+  "name": "Netflix",
+  "implemented": true,
+  "theme": "netflix",
+  "vocab": {
+   "creator": "show",
+   "creators": "shows",
+   "item": "title",
+   "items": "titles",
+   "verb": "watch",
+   "verbed": "watched",
+   "time": "watch time",
+   "award": "achievement",
+   "awards": "achievements"
+  },
+  "capabilities": [
+   "genres",
+   "series"
+  ],
+  "export_steps": [
+   "Quick: netflix.com/viewingactivity → Download all → NetflixViewingHistory.csv (dates only)",
+   "Full (adds times and durations): netflix.com/account → Download your personal information → CONTENT_INTERACTION/ViewingActivity.csv"
+  ],
+  "export_wait": "instant (quick) or a few days (full)",
+  "issue": 2,
+  "family": "video",
+  "shelf": true
+ },
+ {
+  "id": "spotify",
+  "name": "Spotify",
+  "implemented": true,
+  "theme": "spotify",
+  "vocab": {
+   "creator": "artist",
+   "creators": "artists",
+   "item": "track",
+   "items": "tracks",
+   "verb": "listen",
+   "verbed": "listened",
+   "time": "listening time",
+   "award": "achievement",
+   "awards": "achievements"
+  },
+  "capabilities": [],
+  "export_steps": [
+   "spotify.com → Account → Privacy settings → Extended streaming history (lifetime; recommended)",
+   "Or the quicker Account data download (about the last year)",
+   "Add the .zip Spotify emails you, or the Streaming_History_Audio_*.json files"
+  ],
+  "export_wait": "up to 30 days (extended), about 5 days (account data)",
+  "issue": 3,
+  "family": "music",
+  "shelf": true
+ },
+ {
+  "id": "prime_video",
+  "name": "Prime Video",
+  "implemented": true,
+  "theme": "prime_video",
+  "vocab": {
+   "creator": "show",
+   "creators": "shows",
+   "item": "title",
+   "items": "titles",
+   "verb": "watch",
+   "verbed": "watched",
+   "time": "watch time",
+   "award": "achievement",
+   "awards": "achievements"
+  },
+  "capabilities": [
+   "genres",
+   "series"
+  ],
+  "export_steps": [
+   "amazon.com/gp/privacycentral/dsar/preview.html → Request your data → Prime Video → the .zip",
+   "Drop the .zip here. It covers everyone on the account (Amazon doesn't say which profile watched what)"
+  ],
+  "export_wait": "a few days to a month (the export)",
+  "issue": 4,
+  "family": "video",
+  "shelf": true
+ },
+ {
+  "id": "steam",
+  "name": "Steam",
+  "implemented": true,
+  "theme": "steam",
+  "vocab": {
+   "creator": "game",
+   "creators": "games",
+   "item": "game",
+   "items": "games",
+   "verb": "play",
+   "verbed": "played",
+   "time": "playtime",
+   "award": "achievement",
+   "awards": "achievements"
+  },
+  "capabilities": [
+   "achievements"
+  ],
+  "export_steps": [
+   "Get a free Steam Web API key at steamcommunity.com/dev/apikey (any domain name, e.g. localhost) and save it: python backend/cli.py secrets set STEAM_API_KEY",
+   "Save your profile link: python backend/cli.py secrets set STEAM_PROFILE (steamcommunity.com/id/... or /profiles/...)",
+   "In Steam: Profile > Edit Profile > Privacy > Game details: Public"
+  ],
+  "export_wait": "instant",
+  "issue": 59,
+  "family": "games",
+  "shelf": true
+ },
+ {
+  "id": "playstation",
+  "name": "PlayStation",
+  "implemented": true,
+  "theme": "playstation",
+  "vocab": {
+   "creator": "game",
+   "creators": "games",
+   "item": "game",
+   "items": "games",
+   "verb": "play",
+   "verbed": "played",
+   "time": "playtime",
+   "award": "trophy",
+   "awards": "trophies"
+  },
+  "capabilities": [
+   "achievements"
+  ],
+  "export_steps": [
+   "No official export, so this reads your own games and trophies from the PlayStation app's endpoints (unofficial, read-only)",
+   "Sign in at playstation.com in your browser, then open https://ca.account.sony.com/api/v1/ssocookie",
+   "Copy the npsso value and save it: python backend/cli.py secrets set PSN_NPSSO",
+   "Then: python backend/cli.py fetch --platform playstation"
+  ],
+  "export_wait": "a minute (unofficial)",
+  "issue": 60,
+  "family": "games",
+  "shelf": true
+ },
+ {
+  "id": "crunchyroll",
+  "name": "Crunchyroll",
+  "implemented": true,
+  "theme": "crunchyroll",
+  "vocab": {
+   "creator": "series",
+   "creators": "series",
+   "item": "episode",
+   "items": "episodes",
+   "verb": "watch",
+   "verbed": "watched",
+   "time": "watch time",
+   "award": "achievement",
+   "awards": "achievements"
+  },
+  "capabilities": [
+   "anime",
+   "genres",
+   "series"
+  ],
+  "export_steps": [
+   "No official export, so this reads your own history from Crunchyroll's site (unofficial)",
+   "Log in at crunchyroll.com on your profile, open DevTools (F12) > Application > Cookies and copy etp_rt",
+   "Save it as the Crunchyroll cookie (treat it like a password), then fetch your history"
+  ],
+  "export_wait": "a minute (unofficial)",
+  "issue": 7,
+  "family": "video",
+  "shelf": true
+ },
+ {
+  "id": "epic",
+  "name": "Epic Games",
+  "implemented": true,
+  "theme": "epic",
+  "vocab": {
+   "creator": "game",
+   "creators": "games",
+   "item": "game",
+   "items": "games",
+   "verb": "play",
+   "verbed": "played",
+   "time": "playtime",
+   "award": "achievement",
+   "awards": "achievements"
+  },
+  "capabilities": [
+   "achievements"
+  ],
+  "export_steps": [
+   "No official export, so this reads your own playtime from the Epic Games Launcher's endpoints (unofficial, read-only)",
+   "Sign in at epicgames.com in your browser, then open https://www.epicgames.com/id/api/redirect?clientId=34a02cf8f4414e29b15921876da36f9a&responseType=code",
+   "Copy the authorizationCode it shows and save it: python backend/cli.py secrets set EPIC_AUTH_CODE",
+   "Fetch within a few minutes (the code works once): python backend/cli.py fetch --platform epic"
+  ],
+  "export_wait": "a minute (unofficial)",
+  "issue": 108,
+  "family": "games",
+  "shelf": true
+ },
+ {
+  "id": "allgames",
+  "name": "All games",
+  "implemented": true,
+  "theme": "allgames",
+  "vocab": {
+   "creator": "game",
+   "creators": "games",
+   "item": "game",
+   "items": "games",
+   "verb": "play",
+   "verbed": "played",
+   "time": "playtime",
+   "award": "achievement",
+   "awards": "achievements"
+  },
+  "capabilities": [
+   "achievements"
+  ],
+  "export_steps": [
+   "Combines your game platforms (Steam, Epic Games, PlayStation) into one view: add them and it builds itself"
+  ],
+  "export_wait": "",
+  "issue": null,
+  "family": "games",
+  "shelf": false
+ }
+]

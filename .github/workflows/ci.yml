@@ -43,10 +43,17 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci --no-fund
+          cache-dependency-path: |
+            frontend/package-lock.json
+            shared/package-lock.json
+      - name: Install (the cloud build also compiles shared/)
+        run: |
+          npm ci --no-fund --prefix ../shared
+          npm ci --no-fund
       - name: Typecheck and build
         run: npm run build
+      - name: Cloud build (stats computed in the browser)
+        run: npm run build:cloud
       - name: Unit tests
         run: npm test
       - name: Known vulnerabilities in npm deps (high and up)

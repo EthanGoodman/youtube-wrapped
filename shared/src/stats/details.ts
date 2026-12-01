@@ -120,7 +120,7 @@ export function genre(db: Db, topic: string, r: Range, f: Filters) {
   if (!db.one("SELECT 1 FROM item_genres WHERE genre = ? LIMIT 1", [topic])) return null;
   const [joins, cond, params] = ["JOIN item_genres t ON t.item_id = w.video_id", "t.genre = ?", [topic]];
   return {
-    genre: { title: topic, url: "https://en.wikipedia.org/wiki/" + topic.replaceAll(" ", "_") },
+    genre: { title: topic, url: "https://en.wikipedia.org/wiki/" + topic.replace(/ /g, "_") },
     range: r.toDict(),
     in_range: subsetTotals(db, r, f, joins, cond, params),
     all_time: subsetTotals(db, EVER, f, joins, cond, params),

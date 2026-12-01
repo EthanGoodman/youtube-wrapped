@@ -1,0 +1,87 @@
+/**
+ * The steps between a person's Takeout and their stats, all in their browser: read watch-history.json out of
+ * the .zip (or take the .json), parse it, look the videos up in the shared catalog, and produce the history
+ * file that is stored for them.
+ */
+import { type HistoryFile, SCHEMA_VERSION } from "../records";
+import { isZip, readFromZip, ZipRejected } from "../zip";
+import { type CatalogLookup, trimLabels } from "./catalog";
+import type { ParsedTakeout } from "./takeout";
+
+export const WATCH_HISTORY = "watch-history.json";
+/** Ids per catalog request (the Worker's limit). */
+export const CATALOG_BATCH = 500;
+
+/** watch-history.json's bytes, from a Takeout .zip or the .json itself. */
+export async function readWatchHistory(file: Blob): Promise<Uint8Array> {
+  if (await isZip(file)) {
+    const data = await readFromZip(file, WATCH_HISTORY);
+    if (!data) {
+      throw new ZipRejected("This .zip has no watch-history.json. In Takeout, choose YouTube history and JSON as the history format.");
+    }
+    return data;
+  }
+  if (file.size > 1024 * 1024 * 1024) throw new ZipRejected("This file is over 1 GiB; is it the right one?");
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+export function parseJson(data: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(data));
+  } catch {
+    throw new ZipRejected("This isn't a JSON file. In Takeout, choose JSON as the history format.");
+  }
+}
+
+export function historyFile(t: Pick<ParsedTakeout, "plays" | "events" | "labels">): HistoryFile {
+  return { schema: SCHEMA_VERSION, app: "youtube", plays: t.plays, games: [], snapshots: [], achievements: [], events: t.events,
+    labels: t.labels, prime_choice: null };
+}
+
+/** What to look up: every watched video and ad, and the channel each watched video was credited to. */
+export function catalogIds(h: HistoryFile): { videos: string[]; channels: string[] } {
+  const videos = new Set<string>();
+  const channels = new Set<string>();
+  for (const p of h.plays) {
+    videos.add(p.item_id);
+    const c = h.labels[p.item_id]?.creator_id;
+    if (c) channels.add(c);
+  }
+  for (const e of h.events) if (e.kind === "ad" && e.item_id) videos.add(e.item_id);
+  return { videos: [...videos], channels: [...channels] };
+}
+
+export type CatalogPost = (body: { videos: string[]; channels: string[] }) => Promise<CatalogLookup>;
+
+/** Look everything up, CATALOG_BATCH ids at a time, a few requests at once. */
+export async function lookupAll(ids: { videos: string[]; channels: string[] }, post: CatalogPost,
+  onProgress: (done: number, total: number) => void = () => {}, parallel = 4): Promise<CatalogLookup> {
+  const batches: { videos: string[]; channels: string[] }[] = [];
+  for (let i = 0; i < ids.videos.length; i += CATALOG_BATCH) batches.push({ videos: ids.videos.slice(i, i + CATALOG_BATCH), channels: [] });
+  for (let i = 0; i < ids.channels.length; i += CATALOG_BATCH) batches.push({ videos: [], channels: ids.channels.slice(i, i + CATALOG_BATCH) });
+  if (!batches.length) batches.push({ videos: [], channels: [] }); // still fetch the category names
+  const out: CatalogLookup = { videos: {}, channels: {}, categories: {}, pending: { videos: [], channels: [] } };
+  let next = 0;
+  let done = 0;
+  const total = ids.videos.length + ids.channels.length;
+  const worker = async () => {
+    while (next < batches.length) {
+      const b = batches[next++]!;
+      const r = await post(b);
+      Object.assign(out.videos, r.videos);
+      Object.assign(out.channels, r.channels);
+      Object.assign(out.categories, r.categories);
+      out.pending.videos.push(...r.pending.videos);
+      out.pending.channels.push(...r.pending.channels);
+      done += b.videos.length + b.channels.length;
+      onProgress(done, total);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(parallel, batches.length) }, worker));
+  return out;
+}
+
+/** The history file to store: the export's own titles and names kept only where the catalog can't supply them. */
+export function storedFile(h: HistoryFile, catalog: Pick<CatalogLookup, "videos" | "channels">): HistoryFile {
+  return { ...h, labels: trimLabels(h.labels, catalog.videos, catalog.channels) };
+}
